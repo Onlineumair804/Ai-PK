@@ -1,0 +1,568 @@
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  User,
+  Plan,
+  UserPlanPurchase,
+  PlanPurchaseRequest,
+  TaskItem,
+  TaskSubmission,
+  DepositRequest,
+  WithdrawalRequest,
+  WalletTransaction,
+  ReferralCommission,
+  AdminSettings,
+} from '../types';
+import { INITIAL_PLANS, INITIAL_TASKS, INITIAL_SETTINGS } from '../mockData';
+import {
+  subscribeToAuthState,
+  fetchUserProfile,
+  fetchWalletSummary,
+  checkIsAdmin,
+  logoutUser,
+  updateUserProfile,
+} from '../services/authService';
+import {
+  fetchPlansFromRtdb,
+  fetchTasksFromRtdb,
+  fetchSettingsFromRtdb,
+} from '../services/adminService';
+import {
+  fetchUserPurchases,
+  fetchUserPurchaseRequests,
+  submitPlanPurchaseRequest,
+  fetchUserDeposits,
+  submitDepositRequest,
+  fetchUserWithdrawals,
+  submitWithdrawalRequest,
+  fetchUserTaskSubmissions,
+  submitTaskForReview,
+  fetchUserTransactions,
+  fetchUserReferralCommissions,
+} from '../services/userService';
+import { isFirebaseConfigured } from '../lib/firebase';
+
+const EMPTY_USER: User = {
+  id: '',
+  name: '',
+  email: '',
+  phone: '',
+  balance: 0,
+  pendingBalance: 0,
+  totalEarnings: 0,
+  totalDeposits: 0,
+  totalWithdrawn: 0,
+  referralCode: '',
+  createdAt: '',
+};
+
+interface AppContextType {
+  user: User;
+  isAuthenticated: boolean;
+  isAdmin: boolean;
+  authLoading: boolean;
+  firebaseReady: boolean;
+  plans: Plan[];
+  purchases: UserPlanPurchase[];
+  purchaseRequests: PlanPurchaseRequest[];
+  tasks: TaskItem[];
+  taskSubmissions: TaskSubmission[];
+  deposits: DepositRequest[];
+  withdrawals: WithdrawalRequest[];
+  transactions: WalletTransaction[];
+  referralCommissions: ReferralCommission[];
+  settings: AdminSettings;
+  currentView: string;
+  setCurrentView: (view: string) => void;
+  isAdminMode: boolean;
+  setIsAdminMode: (admin: boolean) => void;
+  notification: { message: string; type: 'success' | 'error' | 'info' } | null;
+  showNotification: (message: string, type?: 'success' | 'error' | 'info') => void;
+
+  // Auth & Profile Actions
+  logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+  refreshUserData: () => Promise<void>;
+  saveProfileChanges: (name: string, phone: string) => Promise<void>;
+
+  // Live RTDB sync setters (used by Admin Panel after verified saves)
+  setPlansExternal: (next: Plan[]) => void;
+  setTasksExternal: (next: TaskItem[]) => void;
+  setSettingsExternal: (next: AdminSettings) => void;
+
+  // Real RTDB User Request Actions (no client-side wallet mutations)
+  requestPlanPurchase: (planId: string) => Promise<PlanPurchaseRequest>;
+  submitTask: (
+    purchaseId: string,
+    task: TaskItem,
+    proofText: string,
+    proofUrl?: string
+  ) => Promise<TaskSubmission>;
+  requestDeposit: (
+    method: 'JazzCash' | 'Easypaisa',
+    amount: number,
+    transactionId: string,
+    senderNumber: string
+  ) => Promise<DepositRequest>;
+  requestWithdrawal: (
+    method: 'JazzCash' | 'Easypaisa',
+    accountName: string,
+    accountNumber: string,
+    amount: number
+  ) => Promise<WithdrawalRequest>;
+
+  // Legacy wrappers preserved for compatibility
+  buyPlan: (planId: string) => boolean;
+  completeTask: (purchaseId: string, taskId: string) => void;
+  approveDeposit: (depositId: string) => void;
+  rejectDeposit: (depositId: string) => void;
+  approveWithdrawal: (withdrawalId: string) => void;
+  rejectWithdrawal: (withdrawalId: string) => void;
+  createPlan: (plan: Omit<Plan, 'id'>) => void;
+  updatePlan: (plan: Plan) => void;
+  deletePlan: (planId: string) => void;
+  createTask: (task: Omit<TaskItem, 'id'>) => void;
+  deleteTask: (taskId: string) => void;
+  updateSettings: (newSettings: AdminSettings) => void;
+}
+
+const AppContext = createContext<AppContextType | undefined>(undefined);
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User>(EMPTY_USER);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [isAdmin, setIsAdmin] = useState<boolean>(false);
+  const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseConfigured);
+
+  const [plans, setPlans] = useState<Plan[]>(INITIAL_PLANS);
+  const [purchases, setPurchases] = useState<UserPlanPurchase[]>([]);
+  const [purchaseRequests, setPurchaseRequests] = useState<PlanPurchaseRequest[]>([]);
+  const [tasks, setTasks] = useState<TaskItem[]>(INITIAL_TASKS);
+  const [taskSubmissions, setTaskSubmissions] = useState<TaskSubmission[]>([]);
+  const [deposits, setDeposits] = useState<DepositRequest[]>([]);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
+  const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
+  const [referralCommissions, setReferralCommissions] = useState<ReferralCommission[]>([]);
+  const [settings, setSettings] = useState<AdminSettings>(INITIAL_SETTINGS);
+
+  const [currentView, setCurrentView] = useState<string>('home');
+  const [isAdminMode, setIsAdminModeState] = useState<boolean>(false);
+  const [notification, setNotification] = useState<{
+    message: string;
+    type: 'success' | 'error' | 'info';
+  } | null>(null);
+
+  const showNotification = useCallback(
+    (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+      setNotification({ message, type });
+      setTimeout(() => setNotification(null), 4500);
+    },
+    []
+  );
+
+  // Strictly prevent non-admin users from enabling admin mode
+  const setIsAdminMode = useCallback(
+    (admin: boolean) => {
+      if (admin && !isAdmin) {
+        setIsAdminModeState(false);
+        return;
+      }
+      setIsAdminModeState(admin);
+    },
+    [isAdmin]
+  );
+
+  const hydrateAuthenticatedUser = useCallback(
+    async (uid: string, fallbackEmail: string | null, fallbackName: string | null) => {
+      try {
+        let profilePermissionDenied = false;
+        const [
+          profile,
+          wallet,
+          adminStatus,
+          remotePlans,
+          remoteTasks,
+          remoteSettings,
+          remotePurchases,
+          remotePurchaseReqs,
+          remoteDeposits,
+          remoteWithdrawals,
+          remoteSubmissions,
+          remoteTransactions,
+          remoteCommissions,
+        ] = await Promise.all([
+          fetchUserProfile(uid).catch((err) => {
+            const msg = err instanceof Error ? err.message : String(err ?? '');
+            if (msg.toLowerCase().includes('permission')) {
+              profilePermissionDenied = true;
+            }
+            return null;
+          }),
+          fetchWalletSummary(uid),
+          checkIsAdmin(uid),
+          fetchPlansFromRtdb().catch(() => []),
+          fetchTasksFromRtdb().catch(() => []),
+          fetchSettingsFromRtdb().catch(() => null),
+          fetchUserPurchases(uid),
+          fetchUserPurchaseRequests(uid),
+          fetchUserDeposits(uid),
+          fetchUserWithdrawals(uid),
+          fetchUserTaskSubmissions(uid),
+          fetchUserTransactions(uid),
+          fetchUserReferralCommissions(uid),
+        ]);
+
+        if (profilePermissionDenied) {
+          showNotification(
+            'Realtime Database denied access to your profile. Please publish database.rules.json in Firebase Console -> Realtime Database -> Rules.',
+            'error'
+          );
+        }
+
+        setIsAdmin(adminStatus);
+        if (!adminStatus) {
+          setIsAdminModeState(false);
+        }
+
+        if (remotePlans.length > 0) {
+          setPlans(remotePlans);
+        }
+        if (remoteTasks.length > 0) {
+          setTasks(remoteTasks);
+        }
+        if (remoteSettings) {
+          setSettings(remoteSettings);
+        }
+
+        setPurchases(remotePurchases);
+        setPurchaseRequests(remotePurchaseReqs);
+        setDeposits(remoteDeposits);
+        setWithdrawals(remoteWithdrawals);
+        setTaskSubmissions(remoteSubmissions);
+        setTransactions(remoteTransactions);
+        setReferralCommissions(remoteCommissions);
+
+        setUser({
+          id: uid,
+          name: profile?.name ?? fallbackName ?? 'AI.PK User',
+          email: profile?.email ?? fallbackEmail ?? '',
+          phone: profile?.phone ?? '',
+          balance: wallet.balance,
+          pendingBalance: wallet.pendingBalance,
+          totalEarnings: wallet.totalEarnings,
+          totalDeposits: wallet.totalDeposits,
+          totalWithdrawn: wallet.totalWithdrawn,
+          referralCode: profile?.referralCode ?? '',
+          referredBy: profile?.referredBy,
+          createdAt: profile?.createdAt
+            ? new Date(profile.createdAt).toISOString()
+            : '',
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Database access error.';
+        showNotification(
+          `Could not load account data: ${msg}`,
+          'error'
+        );
+        setIsAdmin(false);
+        setIsAdminModeState(false);
+        setPurchases([]);
+        setPurchaseRequests([]);
+        setDeposits([]);
+        setWithdrawals([]);
+        setTaskSubmissions([]);
+        setTransactions([]);
+        setReferralCommissions([]);
+        setUser({
+          ...EMPTY_USER,
+          id: uid,
+          name: fallbackName ?? 'AI.PK User',
+          email: fallbackEmail ?? '',
+        });
+      }
+    },
+    [showNotification]
+  );
+
+  // Persistent Firebase Authentication listener
+  useEffect(() => {
+    if (!isFirebaseConfigured) {
+      setAuthLoading(false);
+      return;
+    }
+
+    const unsubscribe = subscribeToAuthState(async (fbUser) => {
+      if (!fbUser) {
+        setIsAuthenticated(false);
+        setIsAdmin(false);
+        setIsAdminModeState(false);
+        setUser(EMPTY_USER);
+        setPurchases([]);
+        setPurchaseRequests([]);
+        setDeposits([]);
+        setWithdrawals([]);
+        setTaskSubmissions([]);
+        setTransactions([]);
+        setReferralCommissions([]);
+        setCurrentView('home');
+        setAuthLoading(false);
+        return;
+      }
+
+      setIsAuthenticated(true);
+      await hydrateAuthenticatedUser(fbUser.uid, fbUser.email, fbUser.displayName);
+      setAuthLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [hydrateAuthenticatedUser]);
+
+  const refreshProfile = useCallback(async () => {
+    if (!user.id) return;
+    await hydrateAuthenticatedUser(user.id, user.email, user.name);
+  }, [hydrateAuthenticatedUser, user.email, user.id, user.name]);
+
+  const refreshUserData = refreshProfile;
+
+  const saveProfileChanges = useCallback(
+    async (name: string, phone: string) => {
+      if (!user.id) {
+        showNotification('Please sign in to update your profile.', 'error');
+        return;
+      }
+      await updateUserProfile(user.id, { name, phone });
+      await hydrateAuthenticatedUser(user.id, user.email, name);
+      showNotification('Profile updated in Realtime Database.', 'success');
+    },
+    [hydrateAuthenticatedUser, showNotification, user.email, user.id]
+  );
+
+  const logout = useCallback(async () => {
+    await logoutUser();
+    setIsAuthenticated(false);
+    setIsAdmin(false);
+    setIsAdminModeState(false);
+    setUser(EMPTY_USER);
+    setPurchases([]);
+    setPurchaseRequests([]);
+    setDeposits([]);
+    setWithdrawals([]);
+    setTaskSubmissions([]);
+    setTransactions([]);
+    setReferralCommissions([]);
+    setCurrentView('home');
+    showNotification('Signed out successfully.', 'info');
+  }, [showNotification]);
+
+  // Real RTDB user request submissions (never mutate /wallets client-side)
+  const requestPlanPurchase = useCallback(
+    async (planId: string): Promise<PlanPurchaseRequest> => {
+      const plan = plans.find((p) => p.id === planId);
+      if (!plan) {
+        throw new Error('Selected plan could not be found.');
+      }
+      const created = await submitPlanPurchaseRequest(plan, user.name);
+      setPurchaseRequests((prev) => [created, ...prev]);
+      showNotification(
+        `Plan request for "${plan.name}" submitted (pending server-side wallet verification & activation).`,
+        'success'
+      );
+      return created;
+    },
+    [plans, showNotification, user.name]
+  );
+
+  const submitTask = useCallback(
+    async (
+      purchaseId: string,
+      task: TaskItem,
+      proofText: string,
+      proofUrl?: string
+    ): Promise<TaskSubmission> => {
+      const created = await submitTaskForReview({
+        userName: user.name,
+        purchaseId,
+        task,
+        proofText,
+        proofUrl,
+      });
+      setTaskSubmissions((prev) => [created, ...prev]);
+      showNotification(
+        `Task "${task.title}" submitted for review. Reward requires verified approval & server-side credit.`,
+        'success'
+      );
+      return created;
+    },
+    [showNotification, user.name]
+  );
+
+  const requestDeposit = useCallback(
+    async (
+      method: 'JazzCash' | 'Easypaisa',
+      amount: number,
+      transactionId: string,
+      senderNumber: string
+    ): Promise<DepositRequest> => {
+      const created = await submitDepositRequest({
+        userName: user.name,
+        userEmail: user.email,
+        method,
+        amount,
+        transactionId,
+        senderNumber,
+        minDeposit: settings.minDeposit ?? 0,
+        maxDeposit: settings.maxDeposit ?? 0,
+      });
+      setDeposits((prev) => [created, ...prev]);
+      showNotification(
+        `Deposit request of PKR ${amount.toLocaleString()} (TID: ${created.transactionId}) submitted for admin verification.`,
+        'success'
+      );
+      return created;
+    },
+    [settings.maxDeposit, settings.minDeposit, showNotification, user.email, user.name]
+  );
+
+  const requestWithdrawal = useCallback(
+    async (
+      method: 'JazzCash' | 'Easypaisa',
+      accountName: string,
+      accountNumber: string,
+      amount: number
+    ): Promise<WithdrawalRequest> => {
+      const created = await submitWithdrawalRequest({
+        userName: user.name,
+        method,
+        accountName,
+        accountNumber,
+        amount,
+        feePercent: settings.withdrawalFeePercent ?? 0,
+        minWithdrawal: settings.minWithdrawal ?? 0,
+        maxWithdrawal: settings.maxWithdrawal ?? 0,
+        availableBalance: user.balance,
+      });
+      setWithdrawals((prev) => [created, ...prev]);
+      showNotification(
+        `Withdrawal request of PKR ${amount.toLocaleString()} submitted. Payout & wallet debit require verified server processing.`,
+        'success'
+      );
+      return created;
+    },
+    [
+      settings.maxWithdrawal,
+      settings.minWithdrawal,
+      settings.withdrawalFeePercent,
+      showNotification,
+      user.balance,
+      user.name,
+    ]
+  );
+
+  // Compatibility helpers (no fake client-side mutations)
+  const buyPlan = (_planId: string): boolean => {
+    showNotification('Use the Request Plan action to submit a plan request.', 'info');
+    return false;
+  };
+
+  const completeTask = (_purchaseId: string, _taskId: string) => {
+    showNotification('Submit task proof for verification in the Tasks panel.', 'info');
+  };
+
+  const approveDeposit = (_depositId: string) => {
+    showNotification('Manage deposits from the protected /admin panel.', 'info');
+  };
+
+  const rejectDeposit = (_depositId: string) => {
+    showNotification('Manage deposits from the protected /admin panel.', 'info');
+  };
+
+  const approveWithdrawal = (_withdrawalId: string) => {
+    showNotification('Manage withdrawals from the protected /admin panel.', 'info');
+  };
+
+  const rejectWithdrawal = (_withdrawalId: string) => {
+    showNotification('Manage withdrawals from the protected /admin panel.', 'info');
+  };
+
+  const createPlan = (_planData: Omit<Plan, 'id'>) => {
+    showNotification('Manage plans from the protected /admin panel.', 'info');
+  };
+
+  const updatePlan = (_updatedPlan: Plan) => {
+    showNotification('Manage plans from the protected /admin panel.', 'info');
+  };
+
+  const deletePlan = (_planId: string) => {
+    showNotification('Manage plans from the protected /admin panel.', 'info');
+  };
+
+  const createTask = (_taskData: Omit<TaskItem, 'id'>) => {
+    showNotification('Manage tasks from the protected /admin panel.', 'info');
+  };
+
+  const deleteTask = (_taskId: string) => {
+    showNotification('Manage tasks from the protected /admin panel.', 'info');
+  };
+
+  const updateSettings = (_newSettings: AdminSettings) => {
+    showNotification('Manage settings from the protected /admin panel.', 'info');
+  };
+
+  return (
+    <AppContext.Provider
+      value={{
+        user,
+        isAuthenticated,
+        isAdmin,
+        authLoading,
+        firebaseReady: isFirebaseConfigured,
+        plans,
+        purchases,
+        purchaseRequests,
+        tasks,
+        taskSubmissions,
+        deposits,
+        withdrawals,
+        transactions,
+        referralCommissions,
+        settings,
+        currentView,
+        setCurrentView,
+        isAdminMode: isAdmin && isAdminMode,
+        setIsAdminMode,
+        notification,
+        showNotification,
+        logout,
+        refreshProfile,
+        refreshUserData,
+        saveProfileChanges,
+        setPlansExternal: setPlans,
+        setTasksExternal: setTasks,
+        setSettingsExternal: setSettings,
+        requestPlanPurchase,
+        submitTask,
+        requestDeposit,
+        requestWithdrawal,
+        buyPlan,
+        completeTask,
+        approveDeposit,
+        rejectDeposit,
+        approveWithdrawal,
+        rejectWithdrawal,
+        createPlan,
+        updatePlan,
+        deletePlan,
+        createTask,
+        deleteTask,
+        updateSettings,
+      }}
+    >
+      {children}
+    </AppContext.Provider>
+  );
+};
+
+export const useApp = () => {
+  const context = useContext(AppContext);
+  if (!context) throw new Error('useApp must be used within an AppProvider');
+  return context;
+};
