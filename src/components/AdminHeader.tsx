@@ -12,7 +12,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
   onExitAdmin,
 }) => {
   const { user, settings, logout, notification } = useApp();
-  const displayName = settings.siteName?.trim() || 'AI.PK.DESIGN';
+  const displayName = settings.siteName?.trim() || 'AI PK EARN';
 
   return (
     <header className="sticky top-0 z-40 bg-[#071A33] text-white shadow-md border-b border-[#D4AF37]/30">

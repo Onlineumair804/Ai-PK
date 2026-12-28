@@ -7,12 +7,12 @@ export const Help: React.FC = () => {
 
   const faqs = [
     {
-      q: 'How do I start earning on AI.PK.DESIGN?',
+      q: 'How do I start earning on AI PK EARN?',
       a: 'First, deposit funds via JazzCash or Easypaisa. Then, purchase one or more earning plans from the "Buy Plans" page. Once active, go to "Tasks" to complete verified micro-tasks and earn daily rewards.'
     },
     {
       q: 'Can I purchase multiple plans simultaneously?',
-      a: 'Yes! AI.PK.DESIGN fully supports multiple active plans simultaneously. Each plan operates independently with its own daily tasks and payout duration.'
+      a: 'Yes! AI PK EARN fully supports multiple active plans simultaneously. Each plan operates independently with its own daily tasks and payout duration.'
     },
     {
       q: 'How long do deposit and withdrawal approvals take?',

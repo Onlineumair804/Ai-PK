@@ -39,7 +39,7 @@ import {
   fetchUserTransactions,
   fetchUserReferralCommissions,
 } from '../services/userService';
-import { isFirebaseConfigured } from '../lib/firebase';
+import { auth, isFirebaseConfigured } from '../lib/firebase';
 
 const EMPTY_USER: User = {
   id: '',
@@ -82,6 +82,7 @@ interface AppContextType {
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   refreshUserData: () => Promise<void>;
+  activateAdminSessionIfVerified: () => Promise<boolean>;
   saveProfileChanges: (name: string, phone: string) => Promise<void>;
 
   // Live RTDB sync setters (used by Admin Panel after verified saves)
@@ -243,7 +244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         setUser({
           id: uid,
-          name: profile?.name ?? fallbackName ?? 'AI.PK User',
+          name: profile?.name ?? fallbackName ?? 'AI PK EARN User',
           email: profile?.email ?? fallbackEmail ?? '',
           phone: profile?.phone ?? '',
           balance: wallet.balance,
@@ -257,6 +258,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? new Date(profile.createdAt).toISOString()
             : '',
         });
+        return adminStatus;
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Database access error.';
         showNotification(
@@ -275,9 +277,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setUser({
           ...EMPTY_USER,
           id: uid,
-          name: fallbackName ?? 'AI.PK User',
+          name: fallbackName ?? 'AI PK EARN User',
           email: fallbackEmail ?? '',
         });
+        return false;
       }
     },
     [showNotification]
@@ -308,13 +311,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      setIsAuthenticated(true);
+      setAuthLoading(true);
       await hydrateAuthenticatedUser(fbUser.uid, fbUser.email, fbUser.displayName);
+      setIsAuthenticated(true);
       setAuthLoading(false);
     });
 
     return () => unsubscribe();
   }, [hydrateAuthenticatedUser]);
+
+  const activateAdminSessionIfVerified = useCallback(async (): Promise<boolean> => {
+    const uid = auth?.currentUser?.uid || user.id;
+    const verified = uid ? await checkIsAdmin(uid) : false;
+    setIsAdmin(verified);
+    if (verified) {
+      setIsAdminModeState(true);
+      setCurrentView('admin_dashboard');
+    } else {
+      setIsAdminModeState(false);
+    }
+    return verified;
+  }, [user.id]);
 
   const refreshProfile = useCallback(async () => {
     if (!user.id) return;
@@ -534,6 +551,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         logout,
         refreshProfile,
         refreshUserData,
+        activateAdminSessionIfVerified,
         saveProfileChanges,
         setPlansExternal: setPlans,
         setTasksExternal: setTasks,

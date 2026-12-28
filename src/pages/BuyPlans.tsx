@@ -46,7 +46,7 @@ export const BuyPlans: React.FC = () => {
       <div className="bg-[#071A33] text-white p-6 sm:p-8 rounded-3xl shadow-xl border border-[#D4AF37]/30 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <div className="inline-flex items-center gap-2 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold border border-[#D4AF37]/40 mb-2">
-            <Zap className="w-4 h-4 text-[#D4AF37]" /> AI.PK Service Plans
+            <Zap className="w-4 h-4 text-[#D4AF37]" /> AI PK EARN Service Plans
           </div>
           <h1 className="text-2xl sm:text-3xl font-black">Choose & Request Service Plans</h1>
           <p className="text-gray-300 text-sm mt-1 max-w-xl">

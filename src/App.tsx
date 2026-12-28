@@ -56,6 +56,7 @@ const AppContent: React.FC = () => {
     user,
     logout,
     setIsAdminMode,
+    activateAdminSessionIfVerified,
   } = useApp();
 
   const [pathname, setPathname] = useState<string>(() => window.location.pathname);
@@ -114,9 +115,11 @@ const AppContent: React.FC = () => {
         <AuthView
           adminOnly
           onAdminAuthenticated={() => {
-            setIsAdminMode(true);
-            setCurrentView('admin_dashboard');
-            navigateToPath('/admin');
+            void activateAdminSessionIfVerified().then((verified) => {
+              if (verified) {
+                navigateToPath('/admin');
+              }
+            });
           }}
           onBackToSite={() => navigateToPath('/')}
         />
@@ -200,9 +203,11 @@ const AppContent: React.FC = () => {
     return (
       <AuthView
         onAdminAuthenticated={() => {
-          setIsAdminMode(true);
-          setCurrentView('admin_dashboard');
-          navigateToPath('/admin');
+          void activateAdminSessionIfVerified().then((verified) => {
+            if (verified) {
+              navigateToPath('/admin');
+            }
+          });
         }}
       />
     );
@@ -217,7 +222,7 @@ const AppContent: React.FC = () => {
           </div>
           <h1 className="text-2xl font-black">Scheduled Maintenance</h1>
           <p className="text-sm text-gray-300">
-            {settings.siteName || 'AI.PK.DESIGN'} is temporarily undergoing maintenance. Please check back shortly.
+            {settings.siteName || 'AI PK EARN'} is temporarily undergoing maintenance. Please check back shortly.
           </p>
           <button
             type="button"

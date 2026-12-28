@@ -120,19 +120,55 @@ export async function loginUser(email: string, password: string): Promise<Fireba
   return credential.user;
 }
 
+export interface AdminCheckResult {
+  isAdmin: boolean;
+  permissionDenied: boolean;
+}
+
+/**
+ * Checks /admins/{uid} and reports whether a failure was caused by
+ * Realtime Database PERMISSION_DENIED (unpublished rules) vs a missing/false entry.
+ */
+export async function checkAdminAccessDetail(uid: string): Promise<AdminCheckResult> {
+  if (!rtdb || !uid) return { isAdmin: false, permissionDenied: false };
+  try {
+    const snap = await get(ref(rtdb, `admins/${uid}`));
+    return {
+      isAdmin: snap.exists() && snap.val() === true,
+      permissionDenied: false,
+    };
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err
+        ? String((err as { code?: string }).code)
+        : '';
+    const message = err instanceof Error ? err.message : String(err ?? '');
+    const denied =
+      code.toUpperCase().includes('PERMISSION_DENIED') ||
+      message.toLowerCase().includes('permission denied');
+    return { isAdmin: false, permissionDenied: denied };
+  }
+}
+
 /**
  * Separate admin authentication flow: signs in via Firebase Email/Password Auth
- * and verifies that /admins/{uid} exists in Realtime Database.
- * If the account is not listed under /admins, it is immediately signed out.
+ * and verifies that /admins/{uid} is true in Realtime Database.
+ * If verification fails, the account is immediately signed out.
  */
 export async function loginAdmin(email: string, password: string): Promise<FirebaseUser> {
   const { auth: fbAuth } = assertConfigured();
   const credential = await signInWithEmailAndPassword(fbAuth, email.trim(), password);
-  const hasAdminAccess = await checkIsAdmin(credential.user.uid);
-  if (!hasAdminAccess) {
+  const check = await checkAdminAccessDetail(credential.user.uid);
+  if (!check.isAdmin) {
+    const uid = credential.user.uid;
     await signOut(fbAuth);
+    if (check.permissionDenied) {
+      throw new Error(
+        `Database permission denied while checking admin privileges for UID ${uid}. Please publish database.rules.json in Firebase Console -> Realtime Database -> Rules and verify /admins/${uid} is set to true.`
+      );
+    }
     throw new Error(
-      'Access denied. This account does not have administrator privileges.'
+      `Access denied. This account (UID: ${uid}) is not authorized in Realtime Database at /admins/${uid}: true.`
     );
   }
   return credential.user;
@@ -165,13 +201,8 @@ export function subscribeToAuthState(
  * or via trusted server-side Admin SDK.
  */
 export async function checkIsAdmin(uid: string): Promise<boolean> {
-  if (!rtdb || !uid) return false;
-  try {
-    const snap = await get(ref(rtdb, `admins/${uid}`));
-    return snap.exists() && snap.val() === true;
-  } catch {
-    return false;
-  }
+  const result = await checkAdminAccessDetail(uid);
+  return result.isAdmin;
 }
 
 /**

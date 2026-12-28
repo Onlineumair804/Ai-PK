@@ -65,7 +65,7 @@ export const Profile: React.FC = () => {
           <div className="inline-flex items-center gap-1.5 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold border border-[#D4AF37]/40">
             <ShieldCheck className="w-3.5 h-3.5" /> Authenticated Account
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black">{user.name || 'AI.PK Member'}</h1>
+          <h1 className="text-2xl sm:text-3xl font-black">{user.name || 'AI PK EARN Member'}</h1>
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4 text-xs text-gray-300">
             <span className="flex items-center gap-1">
               <Mail className="w-3.5 h-3.5 text-[#D4AF37]" /> {user.email}

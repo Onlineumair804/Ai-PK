@@ -19,7 +19,7 @@ export const Navbar: React.FC = () => {
           </div>
           <div>
             <span className="text-xl font-black tracking-wider text-white">
-              AI<span className="text-[#D4AF37]">.PK</span>.DESIGN
+              AI PK <span className="text-[#D4AF37]">EARN</span>
             </span>
             <span className="block text-[10px] text-gray-300 uppercase tracking-widest font-semibold">
               {isAdminMode ? 'Admin Portal' : 'Earning Platform'}

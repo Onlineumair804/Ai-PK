@@ -795,7 +795,7 @@ export async function saveSettingsToRtdb(
 ): Promise<AdminSettings> {
   const { currentUser, rtdb: db } = await requireVerifiedAdmin();
 
-  const siteName = (next.siteName ?? 'AI.PK.DESIGN').trim();
+  const siteName = (next.siteName ?? 'AI PK EARN').trim();
   const logoUrl = (next.logoUrl ?? '').trim();
   const whatsappGroup = (next.whatsappGroup ?? '').trim();
   const telegramChannel = (next.telegramChannel ?? '').trim();

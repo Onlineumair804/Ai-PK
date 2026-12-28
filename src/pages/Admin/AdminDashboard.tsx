@@ -153,7 +153,7 @@ export const AdminDashboard: React.FC = () => {
           <div className="inline-flex items-center gap-2 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold border border-[#D4AF37]/40 mb-2">
             <ShieldCheck className="w-4 h-4" /> Admin Control Center
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black">AI.PK.DESIGN Administration</h1>
+          <h1 className="text-2xl sm:text-3xl font-black">AI PK EARN Administration</h1>
           <p className="text-gray-300 text-sm mt-1 max-w-xl">
             Live platform statistics loaded from Firebase Realtime Database. No placeholder financial figures are shown.
           </p>

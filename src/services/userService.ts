@@ -79,7 +79,7 @@ export async function submitPlanPurchaseRequest(
   const payload = {
     id,
     userId: currentUser.uid,
-    userName: (userName || currentUser.displayName || 'AI.PK User').trim().slice(0, 100),
+    userName: (userName || currentUser.displayName || 'AI PK EARN User').trim().slice(0, 100),
     planId: plan.id,
     planName: plan.name.slice(0, 100),
     price: Number(plan.price),
@@ -143,7 +143,7 @@ export async function submitDepositRequest(input: {
   const payload = {
     id,
     userId: currentUser.uid,
-    userName: (input.userName || 'AI.PK User').trim().slice(0, 100),
+    userName: (input.userName || 'AI PK EARN User').trim().slice(0, 100),
     userEmail: (input.userEmail || currentUser.email || '').trim().slice(0, 254),
     method: input.method,
     amount,
@@ -221,7 +221,7 @@ export async function submitWithdrawalRequest(input: {
   const payload = {
     id,
     userId: currentUser.uid,
-    userName: (input.userName || 'AI.PK User').trim().slice(0, 100),
+    userName: (input.userName || 'AI PK EARN User').trim().slice(0, 100),
     method: input.method,
     accountName,
     accountNumber,
@@ -300,7 +300,7 @@ export async function submitTaskForReview(input: {
   const payload: Record<string, unknown> = {
     id: submissionId,
     userId: currentUser.uid,
-    userName: (input.userName || 'AI.PK User').trim().slice(0, 100),
+    userName: (input.userName || 'AI PK EARN User').trim().slice(0, 100),
     taskId: input.task.id,
     taskTitle: input.task.title.slice(0, 140),
     planId: input.task.planId,

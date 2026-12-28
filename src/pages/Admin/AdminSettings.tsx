@@ -10,7 +10,7 @@ import { getAuthErrorMessage } from '../../services/authService';
 export const AdminSettings: React.FC = () => {
   const { settings, setSettingsExternal, showNotification } = useApp();
 
-  const [siteName, setSiteName] = useState(settings.siteName ?? 'AI.PK.DESIGN');
+  const [siteName, setSiteName] = useState(settings.siteName ?? 'AI PK EARN');
   const [logoUrl, setLogoUrl] = useState(settings.logoUrl ?? '');
   const [minWithdrawal, setMinWithdrawal] = useState(String(settings.minWithdrawal));
   const [maxWithdrawal, setMaxWithdrawal] = useState(String(settings.maxWithdrawal ?? 50000));
@@ -42,7 +42,7 @@ export const AdminSettings: React.FC = () => {
       const remote = await fetchSettingsFromRtdb();
       if (remote) {
         setSettingsExternal(remote);
-        setSiteName(remote.siteName ?? 'AI.PK.DESIGN');
+        setSiteName(remote.siteName ?? 'AI PK EARN');
         setLogoUrl(remote.logoUrl ?? '');
         setMinWithdrawal(String(remote.minWithdrawal));
         setMaxWithdrawal(String(remote.maxWithdrawal ?? 0));

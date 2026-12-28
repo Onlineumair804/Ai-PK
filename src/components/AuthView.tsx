@@ -106,7 +106,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
             <div>
               <span className="text-xl font-black tracking-wider text-white">
-                AI<span className="text-[#D4AF37]">.PK</span>.DESIGN
+                AI PK <span className="text-[#D4AF37]">EARN</span>
               </span>
               <span className="block text-[10px] text-gray-300 uppercase tracking-widest font-semibold">
                 {mode === 'admin' ? 'Admin Portal' : 'Earning Platform'}
@@ -114,20 +114,16 @@ export const AuthView: React.FC<AuthViewProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (adminOnly && onBackToSite) {
-                onBackToSite();
-              } else {
-                switchMode(mode === 'admin' ? 'login' : 'admin');
-              }
-            }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition shadow bg-white/10 hover:bg-white/20 text-[#D4AF37] border border-[#D4AF37]/50"
-          >
-            <Shield className="w-3.5 h-3.5" />
-            <span>{adminOnly ? 'User Site' : mode === 'admin' ? 'User Sign In' : 'Admin Login'}</span>
-          </button>
+          {adminOnly && onBackToSite && (
+            <button
+              type="button"
+              onClick={onBackToSite}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition shadow bg-white/10 hover:bg-white/20 text-[#D4AF37] border border-[#D4AF37]/50"
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>User Site</span>
+            </button>
+          )}
         </div>
       </header>
 
@@ -142,13 +138,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 </>
               ) : (
                 <>
-                  <CheckCircle2 className="w-3.5 h-3.5" /> AI.PK.DESIGN Account Access
+                  <CheckCircle2 className="w-3.5 h-3.5" /> AI PK EARN Account Access
                 </>
               )}
             </div>
             <h1 className="text-2xl font-black tracking-tight">
               {mode === 'login' && 'Sign In to Your Account'}
-              {mode === 'register' && 'Create Your AI.PK Account'}
+              {mode === 'register' && 'Create Your AI PK EARN Account'}
               {mode === 'admin' && 'Administrator Sign In'}
             </h1>
             <p className="text-gray-300 text-xs">
@@ -368,10 +364,6 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </button>
             </form>
           </div>
-
-          <p className="text-center text-[11px] text-gray-500">
-            Secured with Firebase Email & Password Authentication and Realtime Database.
-          </p>
         </div>
       </main>
     </div>

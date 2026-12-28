@@ -20,7 +20,7 @@ export const Home: React.FC = () => {
         <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-radial from-[#D4AF37]/15 to-transparent pointer-events-none"></div>
         <div className="relative z-10 space-y-4">
           <div className="inline-flex items-center gap-2 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold border border-[#D4AF37]/40">
-            <ShieldCheck className="w-4 h-4" /> AI.PK.DESIGN Verified Platform
+            <ShieldCheck className="w-4 h-4" /> AI PK EARN Verified Platform
           </div>
           <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
             Welcome back, <span className="text-[#D4AF37]">{user.name}</span>!

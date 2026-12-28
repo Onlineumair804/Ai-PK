@@ -47,7 +47,7 @@ export const Sidebar: React.FC = () => {
       {/* User Plan Summary Widget in Sidebar */}
       <div className="mt-8 p-4 rounded-2xl bg-white/5 border border-[#D4AF37]/30 text-xs space-y-2">
         <div className="flex items-center justify-between text-[#D4AF37] font-bold">
-          <span>AI.PK Platform</span>
+          <span>AI PK EARN</span>
           <Shield className="w-4 h-4" />
         </div>
         <p className="text-gray-300">Verified digital service access & secure Pakistan transactions.</p>

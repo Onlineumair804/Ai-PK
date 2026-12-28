@@ -69,7 +69,7 @@ export const INITIAL_TASKS: TaskItem[] = [
     id: 'task_1',
     planId: 'plan_1',
     title: 'Verify AI Image Generation Prompt',
-    description: 'Review and validate synthetic text-to-image prompt consistency for AI.PK repository.',
+    description: 'Review and validate synthetic text-to-image prompt consistency for AI PK EARN repository.',
     reward: 40,
     dailyLimit: 1,
     active: true,
@@ -134,7 +134,7 @@ export const INITIAL_TASKS: TaskItem[] = [
 ];
 
 export const INITIAL_SETTINGS: AdminSettings = {
-  siteName: 'AI.PK.DESIGN',
+  siteName: 'AI PK EARN',
   logoUrl: '',
   minWithdrawal: 500,
   maxWithdrawal: 50000,
