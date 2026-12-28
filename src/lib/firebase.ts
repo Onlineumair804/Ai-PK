@@ -15,7 +15,7 @@ const firebaseConfig = {
   databaseURL: 'https://ai-pk-e2ca7-default-rtdb.asia-southeast1.firebasedatabase.app',
   projectId: 'ai-pk-e2ca7',
   messagingSenderId: '246480737601',
-  appId: '1:246480737601:web:fbcbd87a4e5ae24c137dc0"',
+  appId: '1:246480737601:web:fbcbd87a4e5ae24c137dc0',
 };
 
 export const missingFirebaseEnvVars: string[] = [];
