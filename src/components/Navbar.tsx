@@ -1,6 +1,8 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Wallet, Shield, Bell, LogOut, User as UserIcon } from 'lucide-react';
+import { Wallet, Shield, User as UserIcon } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export const Navbar: React.FC = () => {
   const { user, isAdmin, isAdminMode, setIsAdminMode, setCurrentView, notification } = useApp();
@@ -11,24 +13,23 @@ export const Navbar: React.FC = () => {
         
         {/* Brand Logo */}
         <div 
-          className="flex items-center gap-3 cursor-pointer"
+          className="flex items-center gap-2.5 cursor-pointer min-w-0"
           onClick={() => { setIsAdminMode(false); setCurrentView('home'); }}
         >
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B38F27] flex items-center justify-center font-black text-[#071A33] text-xl shadow-lg ring-2 ring-[#D4AF37]/50">
-            AI
-          </div>
-          <div>
-            <span className="text-xl font-black tracking-wider text-white">
+          <BrandLogo size="sm" />
+          <div className="min-w-0">
+            <span className="text-base sm:text-xl font-black tracking-wider text-white block truncate">
               AI PK <span className="text-[#D4AF37]">EARN</span>
             </span>
-            <span className="block text-[10px] text-gray-300 uppercase tracking-widest font-semibold">
+            <span className="hidden sm:block text-[10px] text-gray-300 uppercase tracking-widest font-semibold">
               {isAdminMode ? 'Admin Portal' : 'Earning Platform'}
             </span>
           </div>
         </div>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <PWAInstallButton variant="compact" />
           
           {/* Wallet Balance Pill */}
           <div 

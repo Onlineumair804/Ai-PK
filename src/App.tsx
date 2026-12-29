@@ -12,6 +12,8 @@ import { AdminHeader } from './components/AdminHeader';
 import { AdminSidebar } from './components/AdminSidebar';
 import { BottomNav } from './components/BottomNav';
 import { AuthView } from './components/AuthView';
+import { BrandLogo } from './components/BrandLogo';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 // User Pages
 import { Home } from './pages/Home';
@@ -97,9 +99,7 @@ const AppContent: React.FC = () => {
   if (authLoading) {
     return (
       <div className="min-h-screen bg-[#071A33] text-white flex flex-col items-center justify-center gap-4">
-        <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#D4AF37] to-[#B38F27] flex items-center justify-center font-black text-[#071A33] text-xl shadow-lg">
-          AI
-        </div>
+        <BrandLogo size="xl" className="w-28" />
         <div className="flex items-center gap-2 text-sm text-gray-200 font-medium">
           <span className="w-4 h-4 border-2 border-[#D4AF37] border-t-transparent rounded-full animate-spin" />
           <span>Checking authentication...</span>
@@ -274,6 +274,7 @@ export default function App() {
   return (
     <AppProvider>
       <AppContent />
+      <OfflineIndicator />
     </AppProvider>
   );
 }

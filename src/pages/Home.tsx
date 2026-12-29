@@ -4,6 +4,8 @@ import {
   Wallet, TrendingUp, Package, Users, 
   ArrowRight, ShieldCheck, ArrowDownCircle, ArrowUpCircle, CheckCircle2 
 } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 
 export const Home: React.FC = () => {
   const { user, purchases, plans, setCurrentView } = useApp();
@@ -18,31 +20,37 @@ export const Home: React.FC = () => {
       {/* Welcome Banner */}
       <div className="bg-gradient-to-r from-[#071A33] to-[#0c284f] rounded-3xl p-6 sm:p-8 text-white shadow-xl border border-[#D4AF37]/30 relative overflow-hidden">
         <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-radial from-[#D4AF37]/15 to-transparent pointer-events-none"></div>
-        <div className="relative z-10 space-y-4">
-          <div className="inline-flex items-center gap-2 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold border border-[#D4AF37]/40">
-            <ShieldCheck className="w-4 h-4" /> AI PK EARN Verified Platform
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center gap-6">
+          <div className="flex-shrink-0 flex justify-center sm:justify-start">
+            <BrandLogo size="xl" className="w-28 sm:w-36" />
           </div>
-          <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
-            Welcome back, <span className="text-[#D4AF37]">{user.name}</span>!
-          </h1>
-          <p className="text-gray-300 text-sm sm:text-base max-w-2xl">
-            Manage your AI service plans, complete verified micro-tasks, and securely grow your daily earnings with JazzCash & Easypaisa support.
-          </p>
+          <div className="space-y-4 flex-1 text-center sm:text-left">
+            <div className="inline-flex items-center gap-2 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold border border-[#D4AF37]/40">
+              <ShieldCheck className="w-4 h-4" /> AI PK EARN Verified Platform
+            </div>
+            <h1 className="text-2xl sm:text-4xl font-black tracking-tight">
+              Welcome back, <span className="text-[#D4AF37]">{user.name}</span>!
+            </h1>
+            <p className="text-gray-300 text-sm sm:text-base max-w-2xl">
+              Manage your AI service plans, complete verified micro-tasks, and securely grow your daily earnings with JazzCash & Easypaisa support.
+            </p>
 
-          <div className="pt-2 flex flex-wrap gap-3">
-            <button
-              onClick={() => setCurrentView('plans')}
-              className="bg-[#D4AF37] hover:bg-[#c29d2f] text-[#071A33] font-bold px-6 py-3 rounded-xl shadow-lg transition flex items-center gap-2 text-sm"
-            >
-              <span>Explore Buy Plans</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setCurrentView('tasks')}
-              className="bg-white/10 hover:bg-white/25 text-white font-bold px-6 py-3 rounded-xl transition flex items-center gap-2 text-sm border border-[#D4AF37]/40"
-            >
-              <span>Start Tasks</span>
-            </button>
+            <div className="pt-2 flex flex-wrap justify-center sm:justify-start gap-3">
+              <button
+                onClick={() => setCurrentView('plans')}
+                className="bg-[#D4AF37] hover:bg-[#c29d2f] text-[#071A33] font-bold px-6 py-3 rounded-xl shadow-lg transition flex items-center gap-2 text-sm"
+              >
+                <span>Explore Buy Plans</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setCurrentView('tasks')}
+                className="bg-white/10 hover:bg-white/25 text-white font-bold px-6 py-3 rounded-xl transition flex items-center gap-2 text-sm border border-[#D4AF37]/40"
+              >
+                <span>Start Tasks</span>
+              </button>
+              <PWAInstallButton variant="banner" />
+            </div>
           </div>
         </div>
       </div>
@@ -162,8 +170,8 @@ export const Home: React.FC = () => {
           onClick={() => setCurrentView('plans')}
           className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 hover:border-[#D4AF37] flex items-center gap-3 transition text-left group"
         >
-          <div className="w-10 h-10 rounded-xl bg-[#D4AF37] text-[#071A33] flex items-center justify-center group-hover:scale-105 transition font-black">
-            AI
+          <div className="w-10 h-10 rounded-xl bg-[#071A33] flex items-center justify-center group-hover:scale-105 transition overflow-hidden p-0.5 ring-1 ring-[#D4AF37]/50">
+            <BrandLogo size="sm" className="w-9 h-9 ring-0 shadow-none" />
           </div>
           <div>
             <span className="block font-bold text-sm text-[#071A33]">Buy Plans</span>

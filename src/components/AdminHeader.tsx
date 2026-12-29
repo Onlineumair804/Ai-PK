@@ -1,6 +1,7 @@
 import React from 'react';
 import { Menu, Shield, LogOut, ExternalLink } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { BrandLogo } from './BrandLogo';
 
 interface AdminHeaderProps {
   onOpenMobileMenu: () => void;
@@ -27,9 +28,7 @@ export const AdminHeader: React.FC<AdminHeaderProps> = ({
             <Menu className="w-5 h-5" />
           </button>
 
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B38F27] flex items-center justify-center font-black text-[#071A33] text-base shadow-lg ring-2 ring-[#D4AF37]/50 flex-shrink-0">
-            AI
-          </div>
+          <BrandLogo size="sm" />
           <div className="min-w-0">
             <span className="text-base sm:text-lg font-black tracking-wider text-white block truncate">
               {displayName}

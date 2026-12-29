@@ -22,6 +22,8 @@ import {
   getAuthErrorMessage,
 } from '../services/authService';
 import { useApp } from '../context/AppContext';
+import { BrandLogo } from './BrandLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 type AuthMode = 'login' | 'register' | 'admin';
 
@@ -137,9 +139,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
       <header className="bg-[#071A33] text-white shadow-md border-b border-[#D4AF37]/30">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D4AF37] to-[#B38F27] flex items-center justify-center font-black text-[#071A33] text-xl shadow-lg ring-2 ring-[#D4AF37]/50">
-              AI
-            </div>
+            <BrandLogo size="sm" />
             <div>
               <span className="text-xl font-black tracking-wider text-white">
                 AI PK <span className="text-[#D4AF37]">EARN</span>
@@ -166,7 +166,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
       <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md space-y-5">
           {/* Brand Card Header */}
-          <div className="bg-gradient-to-r from-[#071A33] to-[#0c284f] rounded-3xl p-6 text-white shadow-xl border border-[#D4AF37]/30 text-center space-y-2">
+          <div className="bg-gradient-to-r from-[#071A33] to-[#0c284f] rounded-3xl p-6 text-white shadow-xl border border-[#D4AF37]/30 text-center space-y-3">
+            <BrandLogo size="xl" />
             <div className="inline-flex items-center gap-1.5 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold border border-[#D4AF37]/40">
               {mode === 'admin' ? (
                 <>
@@ -399,6 +400,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 )}
               </button>
             </form>
+
+            {!adminOnly && (
+              <div className="pt-2 border-t border-gray-100">
+                <PWAInstallButton variant="auth" />
+              </div>
+            )}
           </div>
         </div>
       </main>

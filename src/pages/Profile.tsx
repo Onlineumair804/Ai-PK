@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { getAuthErrorMessage } from '../services/authService';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 
 export const Profile: React.FC = () => {
   const {
@@ -243,6 +244,9 @@ export const Profile: React.FC = () => {
           <span>&rarr;</span>
         </button>
       </div>
+
+      {/* Install Android App Card */}
+      <PWAInstallButton variant="card" />
 
       {/* Wallet Transaction History */}
       <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-gray-100 space-y-4">
