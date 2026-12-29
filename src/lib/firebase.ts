@@ -2,6 +2,8 @@ import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   getAuth,
   Auth,
+  User as FirebaseUser,
+  onAuthStateChanged,
   setPersistence,
   browserLocalPersistence,
 } from 'firebase/auth';
@@ -27,9 +29,41 @@ const app: FirebaseApp = getApps().length > 0 ? getApp() : initializeApp(firebas
 const auth: Auth = getAuth(app);
 
 // Persist authentication state across browser reloads and tabs
-void setPersistence(auth, browserLocalPersistence).catch((err) => {
+const authPersistenceReady: Promise<void> = setPersistence(
+  auth,
+  browserLocalPersistence
+).catch((err) => {
   console.error('Failed to configure Firebase auth persistence:', err);
 });
+
+/**
+ * Waits for Firebase Auth persistence to finish restoring before checking auth.currentUser.
+ * Eliminates false "Please sign in first." errors on mobile/PWA tabs.
+ */
+export async function waitForAuthUser(timeoutMs = 2500): Promise<FirebaseUser | null> {
+  await authPersistenceReady;
+  if (auth.currentUser) return auth.currentUser;
+
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+    if (auth.currentUser) return auth.currentUser;
+  }
+
+  return new Promise<FirebaseUser | null>((resolve) => {
+    let settled = false;
+    const finish = (user: FirebaseUser | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      unsub();
+      resolve(user);
+    };
+    const timer = setTimeout(() => finish(auth.currentUser), timeoutMs);
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (fbUser) finish(fbUser);
+    });
+  });
+}
 
 const rtdb: Database = getDatabase(app);
 

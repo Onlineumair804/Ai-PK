@@ -7,7 +7,7 @@ import {
   push,
   serverTimestamp,
 } from 'firebase/database';
-import { auth, rtdb, isFirebaseConfigured } from '../lib/firebase';
+import { auth, rtdb, isFirebaseConfigured, waitForAuthUser } from '../lib/firebase';
 import { checkIsAdmin, maskPhoneNumber } from './authService';
 import {
   AdminAuditLog,
@@ -39,12 +39,20 @@ function assertAdminContext() {
 }
 
 async function requireVerifiedAdmin() {
-  const { currentUser, rtdb: db } = assertAdminContext();
+  if (!isFirebaseConfigured || !auth || !rtdb) {
+    throw new Error(
+      'Firebase is not configured. Add all VITE_FIREBASE_* environment variables.'
+    );
+  }
+  const currentUser = await waitForAuthUser();
+  if (!currentUser) {
+    throw new Error('Authentication required. Please sign in as an administrator.');
+  }
   const ok = await checkIsAdmin(currentUser.uid);
   if (!ok) {
     throw new Error('Administrator authorization required for this action.');
   }
-  return { currentUser, rtdb: db };
+  return { currentUser, rtdb };
 }
 
 export function isSafeHttpUrl(url: string): boolean {

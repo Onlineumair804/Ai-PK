@@ -1,5 +1,5 @@
 import { ref, get, set, update, push, serverTimestamp } from 'firebase/database';
-import { auth, rtdb, isFirebaseConfigured } from '../lib/firebase';
+import { auth, rtdb, isFirebaseConfigured, waitForAuthUser } from '../lib/firebase';
 import {
   DepositRequest,
   Plan,
@@ -15,15 +15,15 @@ import {
 } from '../types';
 import { isSafeHttpUrl } from './adminService';
 
-function assertSignedIn() {
+async function assertSignedIn() {
   if (!isFirebaseConfigured || !auth || !rtdb) {
     throw new Error(
       'Firebase is not configured yet. Please add all VITE_FIREBASE_* environment variables.'
     );
   }
-  const currentUser = auth.currentUser;
+  const currentUser = await waitForAuthUser();
   if (!currentUser) {
-    throw new Error('Please sign in first.');
+    throw new Error('Your session expired. Please sign in again and retry.');
   }
   return { currentUser, rtdb };
 }
@@ -71,7 +71,7 @@ export async function submitPlanPurchaseRequest(
   plan: Plan,
   userName: string
 ): Promise<PlanPurchaseRequest> {
-  const { currentUser, rtdb: db } = assertSignedIn();
+  const { currentUser, rtdb: db } = await assertSignedIn();
   if (plan.active === false) {
     throw new Error('This plan is currently inactive and cannot be requested.');
   }
@@ -105,7 +105,7 @@ export async function purchasePlanWithBalance(
   plan: Plan,
   _userName: string
 ): Promise<{ purchase: UserPlanPurchase; wallet: WalletSummary; transaction: WalletTransaction }> {
-  const { currentUser, rtdb: db } = assertSignedIn();
+  const { currentUser, rtdb: db } = await assertSignedIn();
   if (plan.active === false) {
     throw new Error('This plan is currently inactive and cannot be purchased.');
   }
@@ -231,7 +231,7 @@ export async function submitDepositRequest(input: {
   minDeposit: number;
   maxDeposit: number;
 }): Promise<DepositRequest> {
-  const { currentUser, rtdb: db } = assertSignedIn();
+  const { currentUser, rtdb: db } = await assertSignedIn();
 
   const amount = Number(input.amount);
   const tid = input.transactionId.trim().toUpperCase();
@@ -297,7 +297,7 @@ export async function submitWithdrawalRequest(input: {
   maxWithdrawal: number;
   availableBalance: number;
 }): Promise<WithdrawalRequest> {
-  const { currentUser, rtdb: db } = assertSignedIn();
+  const { currentUser, rtdb: db } = await assertSignedIn();
 
   const amount = Number(input.amount);
   const accountName = input.accountName.trim();
@@ -387,7 +387,7 @@ export async function submitTaskForReview(input: {
   proofText: string;
   proofUrl?: string;
 }): Promise<TaskSubmission> {
-  const { currentUser, rtdb: db } = assertSignedIn();
+  const { currentUser, rtdb: db } = await assertSignedIn();
   if (input.task.active === false) {
     throw new Error('This task is currently disabled.');
   }

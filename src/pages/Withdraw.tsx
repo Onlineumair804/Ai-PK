@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   ArrowUpCircle,
@@ -7,22 +7,30 @@ import {
   XCircle,
   AlertCircle,
   BadgeCheck,
+  LogOut,
 } from 'lucide-react';
 import { getAuthErrorMessage } from '../services/authService';
 
 export const Withdraw: React.FC = () => {
-  const { user, settings, withdrawals, requestWithdrawal, showNotification } = useApp();
+  const { user, settings, withdrawals, requestWithdrawal, showNotification, logout } = useApp();
   const [method, setMethod] = useState<'JazzCash' | 'Easypaisa'>('JazzCash');
   const [accountName, setAccountName] = useState<string>(user.name);
   const [accountNumber, setAccountNumber] = useState<string>(user.phone);
   const [amount, setAmount] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const prefilledRef = useRef({ name: Boolean(user.name), phone: Boolean(user.phone) });
 
   useEffect(() => {
-    if (!accountName && user.name) setAccountName(user.name);
-    if (!accountNumber && user.phone) setAccountNumber(user.phone);
-  }, [user.name, user.phone, accountName, accountNumber]);
+    if (!prefilledRef.current.name && user.name) {
+      setAccountName(user.name);
+      prefilledRef.current.name = true;
+    }
+    if (!prefilledRef.current.phone && user.phone) {
+      setAccountNumber(user.phone);
+      prefilledRef.current.phone = true;
+    }
+  }, [user.name, user.phone]);
 
   const minWithdrawal = settings.minWithdrawal ?? 0;
   const maxWithdrawal = settings.maxWithdrawal ?? 0;
@@ -83,9 +91,21 @@ export const Withdraw: React.FC = () => {
       </div>
 
       {error && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-medium flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
-          <span>{error}</span>
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+            <span>{error}</span>
+          </div>
+          {/session|sign in/i.test(error) && (
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex-shrink-0 self-start sm:self-auto"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign In Again</span>
+            </button>
+          )}
         </div>
       )}
 
