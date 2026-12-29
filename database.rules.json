@@ -349,7 +349,7 @@
     "settings": {
       ".read": "auth != null",
       ".write": "auth != null && root.child('admins').child(auth.uid).val() === true",
-      ".validate": "newData.hasChildren(['minWithdrawal', 'minDeposit', 'level1Commission', 'level2Commission', 'level3Commission', 'maintenanceMode'])",
+      ".validate": "newData.hasChildren('minWithdrawal', 'minDeposit', 'level1Commission', 'level2Commission', 'level3Commission', 'maintenanceMode'])",
       "siteName": { ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 80" },
       "logoUrl": { ".validate": "newData.isString() && newData.val().length <= 500" },
       "minWithdrawal": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000000" },
