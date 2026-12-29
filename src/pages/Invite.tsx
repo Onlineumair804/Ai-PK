@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { Users, Copy, Check, AlertCircle } from 'lucide-react';
+import { Users, Copy, Check } from 'lucide-react';
 
 export const Invite: React.FC = () => {
   const { user, settings, referralCommissions } = useApp();
@@ -54,14 +54,6 @@ export const Invite: React.FC = () => {
             {referralCode}
           </span>
         </div>
-      </div>
-
-      {/* Honest Referral Policy Notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
-        <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-        <span>
-          <strong>Commission Verification Policy:</strong> Self-referrals and duplicate reward claims are blocked in database rules. Commissions are written only to <code>/referralCommissions</code> by a trusted server-side verifier after confirmed eligible revenue—never for signups or unverified deposits alone.
-        </span>
       </div>
 
       {/* Referral Link Card */}
@@ -157,7 +149,7 @@ export const Invite: React.FC = () => {
             Referral Commission History ({referralCommissions.length})
           </h3>
           <span className="text-[11px] text-gray-400">
-            Read-only ledger from /referralCommissions
+            Credited automatically on approved deposits
           </span>
         </div>
 

@@ -194,7 +194,7 @@ export const AdminReferrals: React.FC = () => {
             Referral Transaction History ({commissions.length})
           </h3>
           <span className="text-[11px] text-gray-400">
-            Read-only from /referralCommissions (server-verified payouts only)
+            Credited automatically when a referred member&apos;s deposit is approved
           </span>
         </div>
 

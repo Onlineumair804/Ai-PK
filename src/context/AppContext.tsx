@@ -405,10 +405,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
+    const unsubCommissions = onValue(
+      ref(rtdb, `referralCommissions/${uid}`),
+      (snap) => {
+        if (!snap.exists()) {
+          setReferralCommissions([]);
+          return;
+        }
+        const raw = snap.val() as Record<string, ReferralCommission>;
+        const list = Object.entries(raw)
+          .map(([id, item]) => ({ ...item, id: item.id || id, userId: item.userId || uid }))
+          .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+        setReferralCommissions(list);
+      },
+      () => {
+        // Ignore transient permission errors
+      }
+    );
+
     return () => {
       unsubWallet();
       unsubDeposits();
       unsubTx();
+      unsubCommissions();
     };
   }, [user.id]);
 

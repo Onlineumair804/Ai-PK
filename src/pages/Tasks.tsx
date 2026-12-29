@@ -95,14 +95,6 @@ export const Tasks: React.FC = () => {
         </button>
       </div>
 
-      {/* Instant Reward Notice */}
-      <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-900 flex items-start gap-2.5">
-        <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
-        <span>
-          <strong>Instant Task Rewards:</strong> Complete any task on your active plan and submit your completion notes to receive the exact task reward directly in your wallet balance immediately (1 claim per task per day).
-        </span>
-      </div>
-
       {error && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-medium flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />

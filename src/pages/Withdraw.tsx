@@ -82,14 +82,6 @@ export const Withdraw: React.FC = () => {
         </div>
       </div>
 
-      {/* Honest Server-Side Payout Notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
-        <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-        <span>
-          <strong>Manual Payout &amp; Ledger Policy:</strong> Requests are saved to Firebase Realtime Database as <code>pending</code> and reviewed manually by an admin (<code>pending &rarr; approved &rarr; paid</code> or <code>rejected</code>). Debiting funds once and refunding rejected requests once requires a trusted server-side verifier (Cloud Functions / Admin SDK).
-        </span>
-      </div>
-
       {error && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-medium flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />

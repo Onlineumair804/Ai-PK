@@ -59,10 +59,14 @@ export const AdminDeposits: React.FC = () => {
     setBusyId(dep.id);
     setError(null);
     try {
-      await reviewDepositRequest(dep, decision, reason);
+      const result = await reviewDepositRequest(dep, decision, reason);
+      const refSuffix =
+        decision === 'approved' && result.commissionsPaidCount > 0
+          ? ` + ${result.commissionsPaidCount} referral commission(s) (PKR ${result.commissionsTotal.toLocaleString()}) credited.`
+          : '';
       showNotification(
         decision === 'approved'
-          ? `Deposit TID ${dep.transactionId} approved! PKR ${Number(dep.amount).toLocaleString()} credited to ${dep.userName || 'user'}'s wallet in real time.`
+          ? `Deposit TID ${dep.transactionId} approved! PKR ${Number(dep.amount).toLocaleString()} credited to ${dep.userName || 'user'}'s wallet in real time.${refSuffix}`
           : `Deposit TID ${dep.transactionId} rejected.`,
         decision === 'approved' ? 'success' : 'info'
       );

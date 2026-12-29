@@ -674,7 +674,7 @@ export async function reviewDepositRequest(
   deposit: DepositRequest,
   decision: 'approved' | 'rejected',
   rejectReason = ''
-): Promise<void> {
+): Promise<{ commissionsPaidCount: number; commissionsTotal: number }> {
   const { currentUser, rtdb: db } = await requireVerifiedAdmin();
   const depRef = ref(db, `deposits/${deposit.userId}/${deposit.id}`);
   const snap = await get(depRef);
@@ -687,6 +687,9 @@ export async function reviewDepositRequest(
       `Deposit is already ${latest.status}. Duplicate approvals or changes are blocked.`
     );
   }
+
+  let commissionsPaidCount = 0;
+  let commissionsTotal = 0;
 
   if (decision === 'approved') {
     const tidKey = normalizeTidKey(latest.transactionId);
@@ -702,7 +705,12 @@ export async function reviewDepositRequest(
     }
 
     const amount = Number(latest.amount);
-    const walletSnap = await get(ref(db, `wallets/${deposit.userId}`));
+    const [walletSnap, usersSnap, settingsSnap] = await Promise.all([
+      get(ref(db, `wallets/${deposit.userId}`)),
+      get(ref(db, 'users')),
+      get(ref(db, 'settings')),
+    ]);
+
     const existingWallet = walletSnap.exists()
       ? (walletSnap.val() as Partial<WalletSummary>)
       : {};
@@ -751,6 +759,109 @@ export async function reviewDepositRequest(
         createdAt: serverTimestamp(),
       },
     };
+
+    // 3-Level Referral Commission distribution (atomically with deposit approval)
+    if (usersSnap.exists() && settingsSnap.exists()) {
+      const allUsers = usersSnap.val() as Record<string, UserProfileRecord>;
+      const liveSettings = settingsSnap.val() as Partial<AdminSettings>;
+      const levelRates: Array<{ level: 1 | 2 | 3; rate: number }> = [
+        { level: 1, rate: Number(liveSettings.level1Commission ?? 0) },
+        { level: 2, rate: Number(liveSettings.level2Commission ?? 0) },
+        { level: 3, rate: Number(liveSettings.level3Commission ?? 0) },
+      ];
+
+      const byCode = new Map<string, UserProfileRecord>();
+      for (const [uidKey, profile] of Object.entries(allUsers)) {
+        if (!profile || typeof profile !== 'object') continue;
+        const code = (profile.referralCode || '').trim().toUpperCase();
+        if (code) {
+          byCode.set(code, { ...profile, uid: profile.uid || uidKey });
+        }
+      }
+
+      const depositorProfile = allUsers[deposit.userId];
+      const visited = new Set<string>([deposit.userId]);
+      let nextRefCode = (depositorProfile?.referredBy || '').trim().toUpperCase();
+
+      for (const { level, rate } of levelRates) {
+        if (!nextRefCode) break;
+        const referrer = byCode.get(nextRefCode);
+        if (!referrer || !referrer.uid || visited.has(referrer.uid)) break;
+        visited.add(referrer.uid);
+
+        const commAmount =
+          Number.isFinite(rate) && rate > 0
+            ? Number(((amount * Math.min(rate, 50)) / 100).toFixed(2))
+            : 0;
+
+        if (commAmount > 0) {
+          const refWalletSnap = await get(ref(db, `wallets/${referrer.uid}`));
+          const rw = refWalletSnap.exists()
+            ? (refWalletSnap.val() as Partial<WalletSummary>)
+            : {};
+          const rBalance = typeof rw.balance === 'number' ? rw.balance : 0;
+          const rPending = typeof rw.pendingBalance === 'number' ? rw.pendingBalance : 0;
+          const rEarnings = typeof rw.totalEarnings === 'number' ? rw.totalEarnings : 0;
+          const rDeposits = typeof rw.totalDeposits === 'number' ? rw.totalDeposits : 0;
+          const rWithdrawn = typeof rw.totalWithdrawn === 'number' ? rw.totalWithdrawn : 0;
+
+          const commRef = push(ref(db, `referralCommissions/${referrer.uid}`));
+          const commId = commRef.key!;
+          const refTxRef = push(ref(db, `transactions/${referrer.uid}`));
+          const refTxId = refTxRef.key!;
+          const fromName = (
+            latest.userName ||
+            depositorProfile?.name ||
+            deposit.userName ||
+            'Member'
+          ).slice(0, 100);
+          const sourceText = `Level ${level} (${rate}%) deposit by ${fromName} (TID: ${latest.transactionId})`.slice(
+            0,
+            200
+          );
+
+          updates[`wallets/${referrer.uid}`] = {
+            balance: Number((rBalance + commAmount).toFixed(2)),
+            pendingBalance: rPending,
+            totalEarnings: Number((rEarnings + commAmount).toFixed(2)),
+            totalDeposits: rDeposits,
+            totalWithdrawn: rWithdrawn,
+            updatedAt: serverTimestamp(),
+          };
+          updates[`referralCommissions/${referrer.uid}/${commId}`] = {
+            id: commId,
+            userId: referrer.uid,
+            fromUserId: deposit.userId,
+            fromUserName: fromName,
+            level,
+            amount: commAmount,
+            source: sourceText,
+            createdAt: serverTimestamp(),
+          };
+          updates[`transactions/${referrer.uid}/${refTxId}`] = {
+            id: refTxId,
+            userId: referrer.uid,
+            userName: (referrer.name || 'AI PK EARN User').slice(0, 100),
+            type: 'referral_commission',
+            direction: 'credit',
+            amount: commAmount,
+            description: `Referral L${level} commission from ${fromName} (TID: ${latest.transactionId})`.slice(
+              0,
+              240
+            ),
+            referenceId: deposit.id,
+            status: 'completed',
+            createdAt: serverTimestamp(),
+          };
+
+          commissionsPaidCount += 1;
+          commissionsTotal = Number((commissionsTotal + commAmount).toFixed(2));
+        }
+
+        nextRefCode = (referrer.referredBy || '').trim().toUpperCase();
+      }
+    }
+
     await update(ref(db), updates);
   } else {
     const updates: Record<string, unknown> = {
@@ -769,9 +880,11 @@ export async function reviewDepositRequest(
     'deposit',
     deposit.id,
     decision === 'approved'
-      ? `Approved deposit TID ${latest.transactionId} and credited PKR ${latest.amount} to user ${deposit.userId}.`
+      ? `Approved deposit TID ${latest.transactionId} and credited PKR ${latest.amount} to user ${deposit.userId}.${commissionsPaidCount > 0 ? ` Paid ${commissionsPaidCount} referral commission(s) totaling PKR ${commissionsTotal}.` : ''}`
       : `Rejected deposit TID ${latest.transactionId} (PKR ${latest.amount}, user ${deposit.userId}).`
   );
+
+  return { commissionsPaidCount, commissionsTotal };
 }
 
 /**

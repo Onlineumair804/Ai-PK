@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Mail,
   Lock,
@@ -36,17 +36,41 @@ export const AuthView: React.FC<AuthViewProps> = ({
   onAdminAuthenticated,
   onBackToSite,
 }) => {
-  const [mode, setMode] = useState<AuthMode>(adminOnly ? 'admin' : 'login');
+  const readInitialRefCode = (): string => {
+    if (adminOnly || typeof window === 'undefined') return '';
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('ref') || '';
+      const cleaned = fromUrl.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (cleaned.length >= 4 && cleaned.length <= 32) {
+        window.sessionStorage.setItem('aipk_ref_code', cleaned);
+        return cleaned;
+      }
+      const saved = window.sessionStorage.getItem('aipk_ref_code') || '';
+      return saved.trim().toUpperCase();
+    } catch {
+      return '';
+    }
+  };
+
+  const [initialRefCode] = useState<string>(readInitialRefCode);
+  const [mode, setMode] = useState<AuthMode>(
+    adminOnly ? 'admin' : initialRefCode ? 'register' : 'login'
+  );
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [referredBy, setReferredBy] = useState('');
+  const [referredBy, setReferredBy] = useState(initialRefCode);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const { authError, setAuthError } = useApp();
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (adminOnly || !initialRefCode) return;
+    setReferredBy((prev) => prev || initialRefCode);
+  }, [adminOnly, initialRefCode]);
 
   const resetFeedback = () => {
     setError(null);
@@ -81,8 +105,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
           email,
           phone,
           password,
-          referredBy: referredBy.trim() || undefined,
+          referredBy: referredBy.trim().toUpperCase() || undefined,
         });
+        try {
+          window.sessionStorage.removeItem('aipk_ref_code');
+        } catch {
+          // Ignore storage errors
+        }
         setSuccessMessage('Account created successfully. Redirecting to your dashboard...');
       } else if (mode === 'admin') {
         await loginAdmin(email, password);

@@ -77,14 +77,6 @@ export const BuyPlans: React.FC = () => {
         </div>
       </div>
 
-      {/* Balance Requirement Notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
-        <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-        <span>
-          <strong>Full Balance Required:</strong> If your wallet balance is lower than a plan&apos;s price (for example PKR 0, 100, or 500 for a PKR 1,000 plan), purchasing is blocked and <strong>No Balance</strong> is shown until an approved deposit or reward brings your balance up to the plan price.
-        </span>
-      </div>
-
       {error && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2">
