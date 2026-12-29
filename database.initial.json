@@ -1,0 +1,23 @@
+{
+    "settings": {
+        "siteName": "AI PK EARN",
+            "logoUrl": "",
+                "minWithdrawal": 500,
+                    "maxWithdrawal": 50000,
+                        "minDeposit": 500,
+                            "maxDeposit": 100000,
+                                "withdrawalFeePercent": 0,
+                                    "jazzCashAccount": "",
+                                        "jazzCashName": "",
+                                            "easypaisaAccount": "",
+                                                "easypaisaName": "",
+                                                    "whatsappGroup": "",
+                                                        "telegramChannel": "",
+                                                            "supportEmail": "",
+                                                                "level1Commission": 10,
+                                                                    "level2Commission": 5,
+                                                                        "level3Commission": 2,
+                                                                            "maintenanceMode": false
+                                                                              }
+                                                                              }
+}
