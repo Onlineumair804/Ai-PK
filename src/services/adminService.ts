@@ -589,21 +589,70 @@ export async function reviewTaskSubmission(
     throw new Error(`Submission was already ${latest.status}. Duplicate reviews are blocked.`);
   }
 
-  const payload: Record<string, unknown> = {
-    status: decision,
-    reviewedAt: serverTimestamp(),
-    reviewedBy: currentUser.uid,
-  };
-  if (decision === 'rejected' && rejectReason.trim()) {
-    payload.rejectReason = rejectReason.trim().slice(0, 240);
+  if (decision === 'approved') {
+    const reward = Number(latest.reward ?? 0);
+    const walletSnap = await get(ref(db, `wallets/${submission.userId}`));
+    const existingWallet = walletSnap.exists()
+      ? (walletSnap.val() as Partial<WalletSummary>)
+      : {};
+    const oldBalance = typeof existingWallet.balance === 'number' ? existingWallet.balance : 0;
+    const oldPending =
+      typeof existingWallet.pendingBalance === 'number' ? existingWallet.pendingBalance : 0;
+    const oldEarnings =
+      typeof existingWallet.totalEarnings === 'number' ? existingWallet.totalEarnings : 0;
+    const oldDeposits =
+      typeof existingWallet.totalDeposits === 'number' ? existingWallet.totalDeposits : 0;
+    const oldWithdrawn =
+      typeof existingWallet.totalWithdrawn === 'number' ? existingWallet.totalWithdrawn : 0;
+
+    const txRef = push(ref(db, `transactions/${submission.userId}`));
+    const txId = txRef.key!;
+
+    const updates: Record<string, unknown> = {
+      [`taskSubmissions/${submission.userId}/${submission.id}/status`]: 'approved',
+      [`taskSubmissions/${submission.userId}/${submission.id}/reviewedAt`]: serverTimestamp(),
+      [`taskSubmissions/${submission.userId}/${submission.id}/reviewedBy`]: currentUser.uid,
+      [`wallets/${submission.userId}`]: {
+        balance: Number((oldBalance + reward).toFixed(2)),
+        pendingBalance: oldPending,
+        totalEarnings: Number((oldEarnings + reward).toFixed(2)),
+        totalDeposits: oldDeposits,
+        totalWithdrawn: oldWithdrawn,
+        updatedAt: serverTimestamp(),
+      },
+      [`transactions/${submission.userId}/${txId}`]: {
+        id: txId,
+        userId: submission.userId,
+        userName: (latest.userName || submission.userName || 'AI PK EARN User').slice(0, 100),
+        type: 'task_reward',
+        direction: 'credit',
+        amount: reward,
+        description: `Approved task reward: ${latest.taskTitle}`.slice(0, 240),
+        referenceId: submission.id,
+        status: 'completed',
+        createdAt: serverTimestamp(),
+      },
+    };
+    await update(ref(db), updates);
+  } else {
+    const payload: Record<string, unknown> = {
+      status: 'rejected',
+      reviewedAt: serverTimestamp(),
+      reviewedBy: currentUser.uid,
+    };
+    if (rejectReason.trim()) {
+      payload.rejectReason = rejectReason.trim().slice(0, 240);
+    }
+    await update(subRef, payload);
   }
 
-  await update(subRef, payload);
   await writeAuditLog(
     decision === 'approved' ? 'APPROVE_TASK_SUBMISSION' : 'REJECT_TASK_SUBMISSION',
     'task_submission',
     submission.id,
-    `Marked submission for "${submission.taskTitle}" (${submission.userId}) as ${decision}. Wallet credit requires server-side verifier.`
+    decision === 'approved'
+      ? `Approved "${submission.taskTitle}" (${submission.userId}) and credited PKR ${Number(latest.reward ?? 0).toLocaleString()}.`
+      : `Rejected submission for "${submission.taskTitle}" (${submission.userId}).`
   );
 }
 
@@ -652,8 +701,25 @@ export async function reviewDepositRequest(
       );
     }
 
-    // Reserve TID + mark deposit approved atomically in a single multi-path update
-    // Security rules guarantee TID cannot exist already and deposit status must be 'pending'.
+    const amount = Number(latest.amount);
+    const walletSnap = await get(ref(db, `wallets/${deposit.userId}`));
+    const existingWallet = walletSnap.exists()
+      ? (walletSnap.val() as Partial<WalletSummary>)
+      : {};
+    const oldBalance = typeof existingWallet.balance === 'number' ? existingWallet.balance : 0;
+    const oldPending =
+      typeof existingWallet.pendingBalance === 'number' ? existingWallet.pendingBalance : 0;
+    const oldEarnings =
+      typeof existingWallet.totalEarnings === 'number' ? existingWallet.totalEarnings : 0;
+    const oldDeposits =
+      typeof existingWallet.totalDeposits === 'number' ? existingWallet.totalDeposits : 0;
+    const oldWithdrawn =
+      typeof existingWallet.totalWithdrawn === 'number' ? existingWallet.totalWithdrawn : 0;
+
+    const txRef = push(ref(db, `transactions/${deposit.userId}`));
+    const txId = txRef.key!;
+
+    // Atomically reserve TID, mark deposit approved, credit user wallet, and append ledger tx
     const updates: Record<string, unknown> = {
       [`usedTransactionIds/${tidKey}`]: {
         depositId: deposit.id,
@@ -664,6 +730,26 @@ export async function reviewDepositRequest(
       [`deposits/${deposit.userId}/${deposit.id}/status`]: 'approved',
       [`deposits/${deposit.userId}/${deposit.id}/reviewedAt`]: serverTimestamp(),
       [`deposits/${deposit.userId}/${deposit.id}/reviewedBy`]: currentUser.uid,
+      [`wallets/${deposit.userId}`]: {
+        balance: Number((oldBalance + amount).toFixed(2)),
+        pendingBalance: oldPending,
+        totalEarnings: oldEarnings,
+        totalDeposits: Number((oldDeposits + amount).toFixed(2)),
+        totalWithdrawn: oldWithdrawn,
+        updatedAt: serverTimestamp(),
+      },
+      [`transactions/${deposit.userId}/${txId}`]: {
+        id: txId,
+        userId: deposit.userId,
+        userName: (latest.userName || deposit.userName || 'AI PK EARN User').slice(0, 100),
+        type: 'deposit',
+        direction: 'credit',
+        amount,
+        description: `Approved ${latest.method} deposit (TID: ${latest.transactionId})`.slice(0, 240),
+        referenceId: deposit.id,
+        status: 'completed',
+        createdAt: serverTimestamp(),
+      },
     };
     await update(ref(db), updates);
   } else {
@@ -682,8 +768,83 @@ export async function reviewDepositRequest(
     decision === 'approved' ? 'APPROVE_DEPOSIT' : 'REJECT_DEPOSIT',
     'deposit',
     deposit.id,
-    `Marked deposit TID ${latest.transactionId} (PKR ${latest.amount}, user ${deposit.userId}) as ${decision}.`
+    decision === 'approved'
+      ? `Approved deposit TID ${latest.transactionId} and credited PKR ${latest.amount} to user ${deposit.userId}.`
+      : `Rejected deposit TID ${latest.transactionId} (PKR ${latest.amount}, user ${deposit.userId}).`
   );
+}
+
+/**
+ * Allows a verified administrator to manually credit a custom reward/bonus to any user's wallet.
+ */
+export async function giveAdminRewardToUser(
+  targetUser: { uid: string; name: string; email?: string },
+  amountInput: number,
+  reasonInput: string
+): Promise<WalletSummary> {
+  const { rtdb: db } = await requireVerifiedAdmin();
+  if (!targetUser.uid) {
+    throw new Error('Invalid target user.');
+  }
+  const amount = Number(amountInput);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) {
+    throw new Error('Reward amount must be greater than 0 and at most PKR 10,000,000.');
+  }
+  const note = reasonInput.trim() || 'Admin bonus reward';
+
+  const walletSnap = await get(ref(db, `wallets/${targetUser.uid}`));
+  const existingWallet = walletSnap.exists()
+    ? (walletSnap.val() as Partial<WalletSummary>)
+    : {};
+  const oldBalance = typeof existingWallet.balance === 'number' ? existingWallet.balance : 0;
+  const oldPending =
+    typeof existingWallet.pendingBalance === 'number' ? existingWallet.pendingBalance : 0;
+  const oldEarnings =
+    typeof existingWallet.totalEarnings === 'number' ? existingWallet.totalEarnings : 0;
+  const oldDeposits =
+    typeof existingWallet.totalDeposits === 'number' ? existingWallet.totalDeposits : 0;
+  const oldWithdrawn =
+    typeof existingWallet.totalWithdrawn === 'number' ? existingWallet.totalWithdrawn : 0;
+
+  const nextWallet: WalletSummary = {
+    balance: Number((oldBalance + amount).toFixed(2)),
+    pendingBalance: oldPending,
+    totalEarnings: Number((oldEarnings + amount).toFixed(2)),
+    totalDeposits: oldDeposits,
+    totalWithdrawn: oldWithdrawn,
+  };
+
+  const txRef = push(ref(db, `transactions/${targetUser.uid}`));
+  const txId = txRef.key!;
+
+  const updates: Record<string, unknown> = {
+    [`wallets/${targetUser.uid}`]: {
+      ...nextWallet,
+      updatedAt: serverTimestamp(),
+    },
+    [`transactions/${targetUser.uid}/${txId}`]: {
+      id: txId,
+      userId: targetUser.uid,
+      userName: (targetUser.name || 'AI PK EARN User').slice(0, 100),
+      type: 'adjustment',
+      direction: 'credit',
+      amount: Number(amount.toFixed(2)),
+      description: note.slice(0, 240),
+      referenceId: txId,
+      status: 'completed',
+      createdAt: serverTimestamp(),
+    },
+  };
+  await update(ref(db), updates);
+
+  await writeAuditLog(
+    'ADMIN_GIVE_REWARD',
+    'wallet_reward',
+    targetUser.uid,
+    `Credited PKR ${amount.toLocaleString()} reward to ${targetUser.email || targetUser.uid}. Note: ${note}`
+  );
+
+  return nextWallet;
 }
 
 export async function fetchWithdrawalsForAdmin(): Promise<WithdrawalRequest[]> {

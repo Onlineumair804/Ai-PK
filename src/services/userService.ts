@@ -1,4 +1,4 @@
-import { ref, get, set, push, serverTimestamp } from 'firebase/database';
+import { ref, get, set, update, push, serverTimestamp } from 'firebase/database';
 import { auth, rtdb, isFirebaseConfigured } from '../lib/firebase';
 import {
   DepositRequest,
@@ -8,6 +8,7 @@ import {
   TaskItem,
   TaskSubmission,
   UserPlanPurchase,
+  WalletSummary,
   WalletTransaction,
   WithdrawalRequest,
 } from '../types';
@@ -93,6 +94,116 @@ export async function submitPlanPurchaseRequest(
     ...payload,
     createdAt: Date.now(),
   };
+}
+
+/**
+ * Purchases and immediately activates a plan using the user's real RTDB wallet balance.
+ * Strictly blocks purchase when balance < plan.price (also enforced by RTDB security rules).
+ */
+export async function purchasePlanWithBalance(
+  plan: Plan,
+  _userName: string
+): Promise<{ purchase: UserPlanPurchase; wallet: WalletSummary; transaction: WalletTransaction }> {
+  const { currentUser, rtdb: db } = assertSignedIn();
+  if (plan.active === false) {
+    throw new Error('This plan is currently inactive and cannot be purchased.');
+  }
+
+  // Verify live plan from RTDB so price matches security rules
+  const planSnap = await get(ref(db, `plans/${plan.id}`));
+  if (!planSnap.exists()) {
+    throw new Error(
+      'This plan is not yet saved in the database. Please ask the administrator to add active plans in the Admin Panel.'
+    );
+  }
+  const livePlan = planSnap.val() as Plan;
+  if (livePlan.active === false) {
+    throw new Error('This plan is currently inactive.');
+  }
+  const price = Number(livePlan.price);
+  const durationDays = Number(livePlan.durationDays || 30);
+
+  // Check real wallet balance from RTDB
+  const walletSnap = await get(ref(db, `wallets/${currentUser.uid}`));
+  const existingWallet = walletSnap.exists()
+    ? (walletSnap.val() as Partial<WalletSummary>)
+    : {};
+  const oldBalance = typeof existingWallet.balance === 'number' ? existingWallet.balance : 0;
+  const oldPending =
+    typeof existingWallet.pendingBalance === 'number' ? existingWallet.pendingBalance : 0;
+  const oldEarnings =
+    typeof existingWallet.totalEarnings === 'number' ? existingWallet.totalEarnings : 0;
+  const oldDeposits =
+    typeof existingWallet.totalDeposits === 'number' ? existingWallet.totalDeposits : 0;
+  const oldWithdrawn =
+    typeof existingWallet.totalWithdrawn === 'number' ? existingWallet.totalWithdrawn : 0;
+
+  if (oldBalance < price) {
+    const needed = Number((price - oldBalance).toFixed(2));
+    throw new Error(
+      `No sufficient balance. Plan "${livePlan.name}" costs PKR ${price.toLocaleString()}, your balance is PKR ${oldBalance.toLocaleString()}. Please deposit PKR ${needed.toLocaleString()} more.`
+    );
+  }
+
+  const purchaseRef = push(ref(db, `purchases/${currentUser.uid}`));
+  const purchaseId = purchaseRef.key!;
+  const txRef = push(ref(db, `transactions/${currentUser.uid}`));
+  const txId = txRef.key!;
+
+  const nowMs = Date.now();
+  const expiryMs = nowMs + durationDays * 24 * 60 * 60 * 1000;
+
+  const purchaseRecord: UserPlanPurchase = {
+    id: purchaseId,
+    userId: currentUser.uid,
+    planId: livePlan.id || plan.id,
+    planName: livePlan.name.slice(0, 100),
+    pricePaid: price,
+    dailyTasks: Number(livePlan.dailyTasks || 1),
+    dailyEarning: Number(livePlan.dailyEarning || 0),
+    startDate: nowMs,
+    expiryDate: expiryMs,
+    status: 'active',
+    tasksCompletedToday: 0,
+    lastTaskDate: '',
+  };
+
+  const nextWallet: WalletSummary = {
+    balance: Number((oldBalance - price).toFixed(2)),
+    pendingBalance: oldPending,
+    totalEarnings: oldEarnings,
+    totalDeposits: oldDeposits,
+    totalWithdrawn: oldWithdrawn,
+  };
+
+  const txRecord: WalletTransaction = {
+    id: txId,
+    userId: currentUser.uid,
+    type: 'plan_purchase',
+    direction: 'debit',
+    amount: price,
+    description: `Purchased plan: ${livePlan.name}`.slice(0, 240),
+    referenceId: purchaseId,
+    status: 'completed',
+    createdAt: nowMs,
+  };
+
+  const updates: Record<string, unknown> = {
+    [`purchases/${currentUser.uid}/${purchaseId}`]: purchaseRecord,
+    [`wallets/${currentUser.uid}`]: {
+      ...nextWallet,
+      lastPlanId: livePlan.id || plan.id,
+      lastPurchaseId: purchaseId,
+      updatedAt: serverTimestamp(),
+    },
+    [`transactions/${currentUser.uid}/${txId}`]: {
+      ...txRecord,
+      createdAt: serverTimestamp(),
+    },
+  };
+
+  await update(ref(db), updates);
+  return { purchase: purchaseRecord, wallet: nextWallet, transaction: txRecord };
 }
 
 export async function fetchUserDeposits(uid: string): Promise<DepositRequest[]> {
@@ -293,36 +404,105 @@ export async function submitTaskForReview(input: {
   const existing = await get(subRef);
   if (existing.exists()) {
     throw new Error(
-      'You already submitted this task today. Duplicate submissions are blocked.'
+      'You already completed this task today. Come back tomorrow for the next claim.'
     );
   }
+
+  // Verify live active task & reward from RTDB so reward matches security rules
+  const taskSnap = await get(ref(db, `tasks/${input.task.id}`));
+  if (!taskSnap.exists()) {
+    throw new Error(
+      'This task is not yet saved in the database. Please ask the administrator to add active tasks in the Admin Panel.'
+    );
+  }
+  const liveTask = taskSnap.val() as TaskItem;
+  if (liveTask.active === false) {
+    throw new Error('This task is currently disabled.');
+  }
+  const reward = Number(liveTask.reward ?? 0);
+
+  // Verify user has an active purchase matching this purchaseId
+  const purchaseSnap = await get(ref(db, `purchases/${currentUser.uid}/${input.purchaseId}`));
+  if (!purchaseSnap.exists() || purchaseSnap.val()?.status !== 'active') {
+    throw new Error('An active purchased plan is required to complete this task.');
+  }
+
+  const walletSnap = await get(ref(db, `wallets/${currentUser.uid}`));
+  const existingWallet = walletSnap.exists()
+    ? (walletSnap.val() as Partial<WalletSummary>)
+    : {};
+  const oldBalance = typeof existingWallet.balance === 'number' ? existingWallet.balance : 0;
+  const oldPending =
+    typeof existingWallet.pendingBalance === 'number' ? existingWallet.pendingBalance : 0;
+  const oldEarnings =
+    typeof existingWallet.totalEarnings === 'number' ? existingWallet.totalEarnings : 0;
+  const oldDeposits =
+    typeof existingWallet.totalDeposits === 'number' ? existingWallet.totalDeposits : 0;
+  const oldWithdrawn =
+    typeof existingWallet.totalWithdrawn === 'number' ? existingWallet.totalWithdrawn : 0;
+
+  const txRef = push(ref(db, `transactions/${currentUser.uid}`));
+  const txId = txRef.key!;
 
   const payload: Record<string, unknown> = {
     id: submissionId,
     userId: currentUser.uid,
     userName: (input.userName || 'AI PK EARN User').trim().slice(0, 100),
     taskId: input.task.id,
-    taskTitle: input.task.title.slice(0, 140),
-    planId: input.task.planId,
-    reward: Number(input.task.reward),
-    status: 'pending',
+    taskTitle: (liveTask.title || input.task.title).slice(0, 140),
+    planId: liveTask.planId || input.task.planId,
+    purchaseId: input.purchaseId,
+    reward,
+    status: 'approved',
     createdAt: serverTimestamp(),
   };
   if (proofText) payload.proofText = proofText;
   if (proofUrl) payload.proofUrl = proofUrl;
 
-  await set(subRef, payload);
+  const nextWallet: WalletSummary = {
+    balance: Number((oldBalance + reward).toFixed(2)),
+    pendingBalance: oldPending,
+    totalEarnings: Number((oldEarnings + reward).toFixed(2)),
+    totalDeposits: oldDeposits,
+    totalWithdrawn: oldWithdrawn,
+  };
+
+  const updates: Record<string, unknown> = {
+    [`taskSubmissions/${currentUser.uid}/${submissionId}`]: payload,
+    [`wallets/${currentUser.uid}`]: {
+      ...nextWallet,
+      lastTaskId: input.task.id,
+      lastTaskSubmissionId: submissionId,
+      updatedAt: serverTimestamp(),
+    },
+    [`transactions/${currentUser.uid}/${txId}`]: {
+      id: txId,
+      userId: currentUser.uid,
+      userName: payload.userName,
+      type: 'task_reward',
+      direction: 'credit',
+      amount: reward,
+      description: `Task reward: ${liveTask.title || input.task.title}`.slice(0, 240),
+      referenceId: submissionId,
+      status: 'completed',
+      createdAt: serverTimestamp(),
+    },
+  };
+
+  await update(ref(db), updates);
+
   return {
     id: submissionId,
     userId: currentUser.uid,
     userName: payload.userName as string,
     taskId: input.task.id,
-    taskTitle: input.task.title,
-    planId: input.task.planId,
-    reward: Number(input.task.reward),
+    taskTitle: liveTask.title || input.task.title,
+    planId: liveTask.planId || input.task.planId,
+    purchaseId: input.purchaseId,
+    reward,
     proofText: proofText || undefined,
     proofUrl: proofUrl || undefined,
-    status: 'pending',
+    status: 'approved',
     createdAt: Date.now(),
   };
 }

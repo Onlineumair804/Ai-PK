@@ -17,7 +17,7 @@ export const BuyPlans: React.FC = () => {
     purchases,
     purchaseRequests,
     user,
-    requestPlanPurchase,
+    buyPlanNow,
     setCurrentView,
     showNotification,
   } = useApp();
@@ -26,11 +26,22 @@ export const BuyPlans: React.FC = () => {
 
   const activeCatalogPlans = plans.filter((p) => p.active !== false);
 
-  const handleRequestPlan = async (planId: string) => {
+  const handleBuyPlan = async (planId: string) => {
+    const plan = activeCatalogPlans.find((p) => p.id === planId);
+    if (!plan) return;
+
+    if (user.balance < plan.price) {
+      const shortfall = Number((plan.price - user.balance).toFixed(2));
+      const msg = `No Balance — Insufficient Balance! "${plan.name}" costs PKR ${plan.price.toLocaleString()}, your balance is PKR ${user.balance.toLocaleString()}. Deposit PKR ${shortfall.toLocaleString()} more to purchase this plan.`;
+      setError(msg);
+      showNotification(msg, 'error');
+      return;
+    }
+
     setBusyPlanId(planId);
     setError(null);
     try {
-      await requestPlanPurchase(planId);
+      await buyPlanNow(planId);
     } catch (err) {
       const msg = getAuthErrorMessage(err);
       setError(msg);
@@ -48,9 +59,9 @@ export const BuyPlans: React.FC = () => {
           <div className="inline-flex items-center gap-2 bg-[#D4AF37]/20 text-[#D4AF37] px-3 py-1 rounded-full text-xs font-bold border border-[#D4AF37]/40 mb-2">
             <Zap className="w-4 h-4 text-[#D4AF37]" /> AI PK EARN Service Plans
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black">Choose & Request Service Plans</h1>
+          <h1 className="text-2xl sm:text-3xl font-black">Buy &amp; Activate Service Plans</h1>
           <p className="text-gray-300 text-sm mt-1 max-w-xl">
-            Submit requests for multiple plans simultaneously. Each activated purchase receives its own ID, duration, and expiry date.
+            Plans can only be purchased when your available wallet balance covers the full plan price. Active plans unlock daily tasks with instant rewards.
           </p>
         </div>
         <div className="bg-white/10 px-4 py-3 rounded-2xl border border-[#D4AF37]/40 text-right">
@@ -66,20 +77,27 @@ export const BuyPlans: React.FC = () => {
         </div>
       </div>
 
-      {/* Honest Server-Side Billing Notice */}
+      {/* Balance Requirement Notice */}
       <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
         <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
         <span>
-          <strong>Server-Side Activation Required:</strong> Submitting a plan saves a real{' '}
-          <code>pending</code> request to Realtime Database. Wallet debiting and activation into{' '}
-          <code>/purchases</code> must be performed by a trusted server-side verifier (Firebase Cloud Functions / Admin SDK) to protect your balance. No earnings are generated automatically.
+          <strong>Full Balance Required:</strong> If your wallet balance is lower than a plan&apos;s price (for example PKR 0, 100, or 500 for a PKR 1,000 plan), purchasing is blocked and <strong>No Balance</strong> is shown until an approved deposit or reward brings your balance up to the plan price.
         </span>
       </div>
 
       {error && (
-        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-medium flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
-          <span>{error}</span>
+        <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-2xl p-4 text-xs font-medium flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCurrentView('deposit')}
+            className="bg-[#071A33] text-[#D4AF37] font-bold px-4 py-2 rounded-xl text-xs whitespace-nowrap hover:bg-[#0c284f] transition"
+          >
+            Deposit Funds
+          </button>
         </div>
       )}
 
@@ -153,26 +171,40 @@ export const BuyPlans: React.FC = () => {
                 </div>
 
                 <div className="p-6 pt-0 space-y-2">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => void handleRequestPlan(plan.id)}
-                    className={`w-full py-3 rounded-xl font-bold text-sm shadow transition flex items-center justify-center gap-2 disabled:opacity-50 ${
-                      canAfford
-                        ? 'bg-[#071A33] text-[#D4AF37] hover:bg-[#0c284f]'
-                        : 'bg-[#071A33]/10 text-[#071A33] hover:bg-[#071A33]/20 border border-[#071A33]/20'
-                    }`}
-                  >
-                    <Package className="w-4 h-4" />
-                    <span>{isBusy ? 'Submitting...' : 'Request Plan Activation'}</span>
-                  </button>
-                  {!canAfford && (
+                  {!canAfford ? (
+                    <>
+                      <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3 py-2 text-[11px] space-y-0.5">
+                        <p className="font-black">No Balance / Insufficient Balance</p>
+                        <p>
+                          Balance: PKR {user.balance.toLocaleString()} &bull; Need PKR{' '}
+                          {Number((plan.price - user.balance).toFixed(2)).toLocaleString()} more
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleBuyPlan(plan.id)}
+                        className="w-full py-2.5 rounded-xl font-bold text-xs bg-gray-100 text-gray-500 border border-gray-200 flex items-center justify-center gap-1.5 hover:bg-gray-200 transition"
+                      >
+                        <XCircle className="w-4 h-4 text-rose-500" />
+                        <span>No Balance — Cannot Buy</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCurrentView('deposit')}
+                        className="w-full py-2.5 rounded-xl font-bold text-xs bg-[#D4AF37] hover:bg-[#c29d2f] text-[#071A33] shadow transition"
+                      >
+                        Deposit Funds
+                      </button>
+                    </>
+                  ) : (
                     <button
                       type="button"
-                      onClick={() => setCurrentView('deposit')}
-                      className="w-full text-center text-xs text-[#D4AF37] font-bold hover:underline"
+                      disabled={isBusy}
+                      onClick={() => void handleBuyPlan(plan.id)}
+                      className="w-full py-3 rounded-xl font-bold text-sm shadow transition flex items-center justify-center gap-2 disabled:opacity-50 bg-[#071A33] text-[#D4AF37] hover:bg-[#0c284f]"
                     >
-                      + Deposit Funds First
+                      <Package className="w-4 h-4" />
+                      <span>{isBusy ? 'Activating Plan...' : 'Buy Plan Now'}</span>
                     </button>
                   )}
                 </div>
@@ -240,20 +272,20 @@ export const BuyPlans: React.FC = () => {
         )}
       </div>
 
-      {/* Verified Purchased Plans History (active, expired, completed, cancelled) */}
+      {/* Purchased Plans History (active, expired, completed, cancelled) */}
       <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-gray-100 space-y-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
           <h3 className="font-black text-[#071A33] text-lg">
             My Purchased Plans ({purchases.length})
           </h3>
           <span className="text-[11px] text-gray-400">
-            Verified records from /purchases (server-side written only)
+            Active and past plans purchased from your wallet
           </span>
         </div>
 
         {purchases.length === 0 ? (
           <p className="text-xs text-gray-500 py-6 text-center">
-            No activated plans yet. Once a server-side verifier activates your request, it appears here with its unique purchase ID and expiry date.
+            No activated plans yet. Deposit funds to match a plan price, then click &quot;Buy Plan Now&quot; to activate instantly.
           </p>
         ) : (
           <div className="overflow-x-auto">

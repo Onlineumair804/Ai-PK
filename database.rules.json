@@ -79,7 +79,37 @@
       ".write": false,
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).val() === true)",
-        ".write": false
+        ".write": "auth != null && newData.exists() && (root.child('admins').child(auth.uid).val() === true || (auth.uid === $uid && root.child('accountStatus').child($uid).child('status').val() !== 'suspended' && ((newData.child('lastPurchaseId').isString() && newData.child('lastPlanId').isString() && !newData.child('lastTaskSubmissionId').exists() && !newData.child('lastTaskId').exists()) || (newData.child('lastTaskSubmissionId').isString() && newData.child('lastTaskId').isString() && !newData.child('lastPurchaseId').exists() && !newData.child('lastPlanId').exists()))))",
+        ".validate": "newData.hasChildren(['balance', 'pendingBalance', 'totalEarnings', 'totalDeposits', 'totalWithdrawn'])",
+        "balance": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000 && (root.child('admins').child(auth.uid).val() === true || (newData.parent().child('lastPlanId').isString() && (data.exists() ? data.val() : 0) >= root.child('plans').child(newData.parent().child('lastPlanId').val()).child('price').val() && newData.val() === (data.exists() ? data.val() : 0) - root.child('plans').child(newData.parent().child('lastPlanId').val()).child('price').val()) || (newData.parent().child('lastTaskId').isString() && newData.val() === (data.exists() ? data.val() : 0) + root.child('tasks').child(newData.parent().child('lastTaskId').val()).child('reward').val()))"
+        },
+        "pendingBalance": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000 && (root.child('admins').child(auth.uid).val() === true || newData.val() === (data.exists() ? data.val() : 0))"
+        },
+        "totalEarnings": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000 && (root.child('admins').child(auth.uid).val() === true || (newData.parent().child('lastPlanId').isString() && newData.val() === (data.exists() ? data.val() : 0)) || (newData.parent().child('lastTaskId').isString() && newData.val() === (data.exists() ? data.val() : 0) + root.child('tasks').child(newData.parent().child('lastTaskId').val()).child('reward').val()))"
+        },
+        "totalDeposits": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000 && (root.child('admins').child(auth.uid).val() === true || newData.val() === (data.exists() ? data.val() : 0))"
+        },
+        "totalWithdrawn": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000000000 && (root.child('admins').child(auth.uid).val() === true || newData.val() === (data.exists() ? data.val() : 0))"
+        },
+        "lastPlanId": {
+          ".validate": "newData.isString() && newData.val().length <= 128 && (root.child('admins').child(auth.uid).val() === true || root.child('plans').child(newData.val()).child('active').val() === true)"
+        },
+        "lastPurchaseId": {
+          ".validate": "newData.isString() && newData.val().length <= 128 && (root.child('admins').child(auth.uid).val() === true || (!root.child('purchases').child($uid).child(newData.val()).exists() && newData.parent().parent().parent().child('purchases').child($uid).child(newData.val()).child('planId').val() === newData.parent().child('lastPlanId').val()))"
+        },
+        "lastTaskId": {
+          ".validate": "newData.isString() && newData.val().length <= 128 && (root.child('admins').child(auth.uid).val() === true || root.child('tasks').child(newData.val()).child('active').val() === true)"
+        },
+        "lastTaskSubmissionId": {
+          ".validate": "newData.isString() && newData.val().length <= 128 && (root.child('admins').child(auth.uid).val() === true || (!root.child('taskSubmissions').child($uid).child(newData.val()).exists() && newData.parent().parent().parent().child('taskSubmissions').child($uid).child(newData.val()).child('taskId').val() === newData.parent().child('lastTaskId').val()))"
+        },
+        "updatedAt": { ".validate": "newData.isNumber() && newData.val() === now" },
+        "$other": { ".validate": false }
       }
     },
 
@@ -88,7 +118,21 @@
       ".write": false,
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).val() === true)",
-        ".write": false
+        "$txId": {
+          ".write": "auth != null && !data.exists() && newData.exists() && (root.child('admins').child(auth.uid).val() === true || (auth.uid === $uid && root.child('accountStatus').child($uid).child('status').val() !== 'suspended' && ((newData.child('type').val() === 'plan_purchase' && newData.child('direction').val() === 'debit' && newData.child('referenceId').val() === newData.parent().parent().parent().child('wallets').child($uid).child('lastPurchaseId').val()) || (newData.child('type').val() === 'task_reward' && newData.child('direction').val() === 'credit' && newData.child('referenceId').val() === newData.parent().parent().parent().child('wallets').child($uid).child('lastTaskSubmissionId').val()))))",
+          ".validate": "newData.hasChildren(['id', 'userId', 'type', 'direction', 'amount', 'description', 'status', 'createdAt'])",
+          "id": { ".validate": "newData.isString() && newData.val() === $txId" },
+          "userId": { ".validate": "newData.isString() && newData.val() === $uid" },
+          "userName": { ".validate": "newData.isString() && newData.val().length <= 100" },
+          "type": { ".validate": "newData.isString() && (newData.val() === 'deposit' || newData.val() === 'withdrawal' || newData.val() === 'plan_purchase' || newData.val() === 'task_reward' || newData.val() === 'referral_commission' || newData.val() === 'adjustment')" },
+          "direction": { ".validate": "newData.isString() && (newData.val() === 'credit' || newData.val() === 'debit')" },
+          "amount": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000000" },
+          "description": { ".validate": "newData.isString() && newData.val().length <= 240" },
+          "referenceId": { ".validate": "newData.isString() && newData.val().length <= 128" },
+          "status": { ".validate": "newData.isString() && (newData.val() === 'completed' || newData.val() === 'pending' || newData.val() === 'rejected')" },
+          "createdAt": { ".validate": "newData.isNumber() && newData.val() === now" },
+          "$other": { ".validate": false }
+        }
       }
     },
 
@@ -240,7 +284,23 @@
       ".write": false,
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).val() === true)",
-        ".write": false
+        "$purchaseId": {
+          ".write": "auth != null && newData.exists() && (root.child('admins').child(auth.uid).val() === true || (auth.uid === $uid && !data.exists() && root.child('accountStatus').child($uid).child('status').val() !== 'suspended' && newData.child('status').val() === 'active' && root.child('plans').child(newData.child('planId').val()).child('active').val() === true && newData.child('pricePaid').val() === root.child('plans').child(newData.child('planId').val()).child('price').val() && newData.parent().parent().parent().child('wallets').child($uid).child('lastPurchaseId').val() === $purchaseId))",
+          ".validate": "newData.hasChildren(['id', 'userId', 'planId', 'planName', 'pricePaid', 'dailyTasks', 'dailyEarning', 'startDate', 'expiryDate', 'status', 'tasksCompletedToday'])",
+          "id": { ".validate": "newData.isString() && newData.val() === $purchaseId" },
+          "userId": { ".validate": "newData.isString() && newData.val() === $uid && (!data.exists() || newData.val() === data.val())" },
+          "planId": { ".validate": "newData.isString() && root.child('plans').child(newData.val()).exists()" },
+          "planName": { ".validate": "newData.isString() && newData.val().length <= 100" },
+          "pricePaid": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 10000000" },
+          "dailyTasks": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 100" },
+          "dailyEarning": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000000" },
+          "startDate": { ".validate": "newData.isNumber()" },
+          "expiryDate": { ".validate": "newData.isNumber() && newData.val() >= newData.parent().child('startDate').val()" },
+          "status": { ".validate": "newData.isString() && (newData.val() === 'active' || newData.val() === 'expired' || newData.val() === 'completed' || newData.val() === 'cancelled')" },
+          "tasksCompletedToday": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "lastTaskDate": { ".validate": "newData.isString() && newData.val().length <= 32" },
+          "$other": { ".validate": false }
+        }
       }
     },
 
@@ -316,7 +376,7 @@
       "$uid": {
         ".read": "auth != null && (auth.uid === $uid || root.child('admins').child(auth.uid).val() === true)",
         "$submissionId": {
-          ".write": "auth != null && newData.exists() && ((auth.uid === $uid && !data.exists() && newData.child('status').val() === 'pending' && root.child('accountStatus').child($uid).child('status').val() !== 'suspended') || (root.child('admins').child(auth.uid).val() === true && data.exists() && data.child('status').val() === 'pending'))",
+          ".write": "auth != null && newData.exists() && ((auth.uid === $uid && !data.exists() && root.child('accountStatus').child($uid).child('status').val() !== 'suspended' && (newData.child('status').val() === 'pending' || (newData.child('status').val() === 'approved' && root.child('tasks').child(newData.child('taskId').val()).child('active').val() === true && newData.child('reward').val() === root.child('tasks').child(newData.child('taskId').val()).child('reward').val() && newData.child('purchaseId').isString() && root.child('purchases').child($uid).child(newData.child('purchaseId').val()).child('status').val() === 'active' && newData.parent().parent().parent().child('wallets').child($uid).child('lastTaskSubmissionId').val() === $submissionId))) || (root.child('admins').child(auth.uid).val() === true && data.exists() && data.child('status').val() === 'pending'))",
           ".validate": "newData.hasChildren(['id', 'userId', 'userName', 'taskId', 'taskTitle', 'reward', 'status', 'createdAt'])",
           "id": { ".validate": "newData.isString() && newData.val() === $submissionId" },
           "userId": { ".validate": "newData.isString() && newData.val() === $uid && (!data.exists() || newData.val() === data.val())" },
@@ -324,10 +384,11 @@
           "taskId": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 128 && (!data.exists() || newData.val() === data.val())" },
           "taskTitle": { ".validate": "newData.isString() && newData.val().length <= 140" },
           "planId": { ".validate": "newData.isString() && newData.val().length <= 128" },
+          "purchaseId": { ".validate": "newData.isString() && newData.val().length <= 128" },
           "reward": { ".validate": "newData.isNumber() && newData.val() >= 0 && (!data.exists() || newData.val() === data.val())" },
           "proofText": { ".validate": "newData.isString() && newData.val().length <= 500 && (!data.exists() || newData.val() === data.val())" },
           "proofUrl": { ".validate": "newData.isString() && newData.val().length <= 500 && (!data.exists() || newData.val() === data.val())" },
-          "status": { ".validate": "newData.isString() && ((!data.exists() && newData.val() === 'pending') || (data.exists() && (newData.val() === 'approved' || newData.val() === 'rejected')))" },
+          "status": { ".validate": "newData.isString() && ((!data.exists() && (newData.val() === 'pending' || newData.val() === 'approved')) || (data.exists() && (newData.val() === 'approved' || newData.val() === 'rejected')))" },
           "createdAt": { ".validate": "newData.isNumber() && (!data.exists() ? newData.val() === now : newData.val() === data.val())" },
           "reviewedAt": { ".validate": "root.child('admins').child(auth.uid).val() === true && newData.isNumber() && newData.val() === now" },
           "reviewedBy": { ".validate": "root.child('admins').child(auth.uid).val() === true && newData.isString() && newData.val() === auth.uid" },

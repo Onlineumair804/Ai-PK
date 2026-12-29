@@ -10,12 +10,14 @@ import {
   CheckCircle2,
   X,
   Wallet,
+  Gift,
 } from 'lucide-react';
 import {
   AdminUserBundle,
   fetchAdminUsers,
   fetchUserTransactionsForAdmin,
   setUserAccountStatus,
+  giveAdminRewardToUser,
 } from '../../services/adminService';
 import { getAuthErrorMessage } from '../../services/authService';
 import { WalletTransaction } from '../../types';
@@ -34,6 +36,13 @@ export const AdminUsers: React.FC = () => {
   const [txLoading, setTxLoading] = useState(false);
   const [txError, setTxError] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
+
+  // Manual reward modal state
+  const [rewardTarget, setRewardTarget] = useState<AdminUserBundle | null>(null);
+  const [rewardAmount, setRewardAmount] = useState('');
+  const [rewardReason, setRewardReason] = useState('');
+  const [rewardBusy, setRewardBusy] = useState(false);
+  const [rewardError, setRewardError] = useState<string | null>(null);
 
   const loadUsers = useCallback(async () => {
     if (!isAdmin) {
@@ -120,6 +129,60 @@ export const AdminUsers: React.FC = () => {
       showNotification(getAuthErrorMessage(err), 'error');
     } finally {
       setActionBusyUid(null);
+    }
+  };
+
+  const handleOpenReward = (bundle: AdminUserBundle) => {
+    setRewardTarget(bundle);
+    setRewardAmount('');
+    setRewardReason('');
+    setRewardError(null);
+  };
+
+  const handleGiveReward = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rewardTarget) return;
+    const numericAmount = parseFloat(rewardAmount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setRewardError('Please enter a valid reward amount greater than 0.');
+      return;
+    }
+
+    setRewardBusy(true);
+    setRewardError(null);
+    try {
+      const updatedWallet = await giveAdminRewardToUser(
+        {
+          uid: rewardTarget.profile.uid,
+          name: rewardTarget.profile.name,
+          email: rewardTarget.profile.email,
+        },
+        numericAmount,
+        rewardReason
+      );
+      showNotification(
+        `Sent PKR ${numericAmount.toLocaleString()} reward to ${rewardTarget.profile.name}!`,
+        'success'
+      );
+      if (selected?.profile.uid === rewardTarget.profile.uid) {
+        setSelected((prev) => (prev ? { ...prev, wallet: updatedWallet } : null));
+        try {
+          const list = await fetchUserTransactionsForAdmin(rewardTarget.profile.uid);
+          setTransactions(list);
+        } catch {
+          // Ignore refresh error
+        }
+      }
+      setRewardTarget(null);
+      setRewardAmount('');
+      setRewardReason('');
+      await loadUsers();
+    } catch (err) {
+      const msg = getAuthErrorMessage(err);
+      setRewardError(msg);
+      showNotification(msg, 'error');
+    } finally {
+      setRewardBusy(false);
     }
   };
 
@@ -243,6 +306,13 @@ export const AdminUsers: React.FC = () => {
                       <td className="p-3 text-right space-x-2 whitespace-nowrap">
                         <button
                           type="button"
+                          onClick={() => handleOpenReward(bundle)}
+                          className="px-3 py-1.5 rounded-lg bg-[#D4AF37] hover:bg-[#c29d2f] text-[#071A33] font-bold text-xs shadow transition inline-flex items-center gap-1"
+                        >
+                          <Gift className="w-3.5 h-3.5" /> Reward
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => void handleOpenProfile(bundle)}
                           className="px-3 py-1.5 rounded-lg bg-[#071A33]/10 hover:bg-[#071A33]/20 text-[#071A33] font-bold text-xs transition inline-flex items-center gap-1"
                         >
@@ -287,14 +357,23 @@ export const AdminUsers: React.FC = () => {
                   UID: {selected.profile.uid}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600"
-                aria-label="Close modal"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleOpenReward(selected)}
+                  className="px-3 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#c29d2f] text-[#071A33] font-bold text-xs shadow transition inline-flex items-center gap-1.5"
+                >
+                  <Gift className="w-3.5 h-3.5" /> Give Reward
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  className="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600"
+                  aria-label="Close modal"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -396,6 +475,107 @@ export const AdminUsers: React.FC = () => {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Admin Give Custom Reward / Bonus Modal */}
+      {rewardTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-black/60"
+            onClick={() => !rewardBusy && setRewardTarget(null)}
+            aria-hidden="true"
+          />
+          <form
+            onSubmit={handleGiveReward}
+            className="relative z-10 bg-white rounded-3xl shadow-2xl border border-gray-100 w-full max-w-md p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="font-black text-[#071A33] text-lg flex items-center gap-2">
+                  <Gift className="w-5 h-5 text-[#D4AF37]" /> Give Custom Reward
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Send bonus/reward directly to{' '}
+                  <strong className="text-[#071A33]">{rewardTarget.profile.name}</strong> (
+                  {rewardTarget.profile.email})
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={rewardBusy}
+                onClick={() => setRewardTarget(null)}
+                className="p-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-600"
+                aria-label="Close reward modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-[#071A33]/5 p-3 rounded-xl text-xs flex justify-between items-center">
+              <span className="text-gray-600">Current Wallet Balance</span>
+              <span className="font-black text-[#071A33]">
+                PKR {rewardTarget.wallet.balance.toLocaleString()}
+              </span>
+            </div>
+
+            {rewardError && (
+              <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-3 text-xs font-medium flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                <span>{rewardError}</span>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-gray-700">
+                Reward Amount (PKR)
+              </label>
+              <input
+                type="number"
+                min="1"
+                step="0.01"
+                max="10000000"
+                required
+                value={rewardAmount}
+                onChange={(e) => setRewardAmount(e.target.value)}
+                placeholder="e.g. 250"
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-bold text-[#071A33] focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-gray-700">
+                Reason / Note (Shown to User)
+              </label>
+              <input
+                type="text"
+                maxLength={240}
+                value={rewardReason}
+                onChange={(e) => setRewardReason(e.target.value)}
+                placeholder="e.g. Bonus reward / Special gift"
+                className="w-full bg-gray-50 border border-gray-200 rounded-xl px-4 py-2.5 text-sm text-[#071A33] focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={rewardBusy}
+                onClick={() => setRewardTarget(null)}
+                className="px-4 py-2 rounded-xl bg-gray-100 text-gray-700 font-bold text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={rewardBusy}
+                className="px-5 py-2 rounded-xl bg-[#071A33] hover:bg-[#0c284f] text-[#D4AF37] font-bold text-xs shadow flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <Gift className="w-3.5 h-3.5" />
+                <span>{rewardBusy ? 'Sending...' : 'Send Reward Now'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

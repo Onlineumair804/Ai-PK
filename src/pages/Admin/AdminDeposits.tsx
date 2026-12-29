@@ -62,7 +62,7 @@ export const AdminDeposits: React.FC = () => {
       await reviewDepositRequest(dep, decision, reason);
       showNotification(
         decision === 'approved'
-          ? `Deposit TID ${dep.transactionId} marked approved & locked against duplicates. Wallet credit requires server-side verifier.`
+          ? `Deposit TID ${dep.transactionId} approved! PKR ${Number(dep.amount).toLocaleString()} credited to ${dep.userName || 'user'}'s wallet in real time.`
           : `Deposit TID ${dep.transactionId} rejected.`,
         decision === 'approved' ? 'success' : 'info'
       );
@@ -145,11 +145,11 @@ export const AdminDeposits: React.FC = () => {
         </div>
       </div>
 
-      {/* Honest Server-Side Wallet Notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
-        <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+      {/* Atomic Approval & Auto-Credit Notice */}
+      <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-900 flex items-start gap-2.5">
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
         <span>
-          <strong>Server-Side Wallet Protection:</strong> Approving a deposit locks its Transaction ID and transitions its status from <code>pending</code> to <code>approved</code> (irreversible). Updating <code>/wallets</code> requires a trusted server-side verifier (Firebase Cloud Functions / Admin SDK) because client-side wallet writes are disabled in security rules.
+          <strong>Instant Wallet Credit on Approval:</strong> Approving a deposit atomically locks its Transaction ID against duplicates, marks it <code>approved</code>, credits the exact PKR amount to the user&apos;s wallet, and records a ledger transaction visible to the user immediately.
         </span>
       </div>
 

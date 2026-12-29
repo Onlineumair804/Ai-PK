@@ -95,12 +95,11 @@ export const Tasks: React.FC = () => {
         </button>
       </div>
 
-      {/* Honest Server-Side Verification Notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
-        <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+      {/* Instant Reward Notice */}
+      <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-900 flex items-start gap-2.5">
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
         <span>
-          <strong>Verification &amp; Reward Policy:</strong> Submissions are saved as{' '}
-          <code>pending</code> for admin review. Approved rewards require a trusted server-side verifier (Cloud Functions / Admin SDK) to credit your wallet balance safely.
+          <strong>Instant Task Rewards:</strong> Complete any task on your active plan and submit your completion notes to receive the exact task reward directly in your wallet balance immediately (1 claim per task per day).
         </span>
       </div>
 
@@ -116,7 +115,7 @@ export const Tasks: React.FC = () => {
           <AlertCircle className="w-12 h-12 text-[#D4AF37] mx-auto" />
           <h3 className="text-xl font-black text-[#071A33]">No Active Plan Found</h3>
           <p className="text-gray-600 text-sm max-w-md mx-auto">
-            Only eligible active purchased plans unlock daily tasks. Submit a plan request to get started once server-side activation is enabled.
+            Only active purchased plans unlock daily tasks. Purchase a plan using your wallet balance to start earning instant task rewards.
           </p>
           <button
             type="button"
@@ -235,7 +234,11 @@ export const Tasks: React.FC = () => {
                                 {todaySubmission.status === 'rejected' && (
                                   <XCircle className="w-3.5 h-3.5" />
                                 )}
-                                <span>Submitted ({todaySubmission.status})</span>
+                                <span>
+                                  {todaySubmission.status === 'approved'
+                                    ? 'Reward Credited'
+                                    : `Submitted (${todaySubmission.status})`}
+                                </span>
                               </span>
                             ) : (
                               <button
@@ -244,7 +247,7 @@ export const Tasks: React.FC = () => {
                                 className="bg-[#071A33] hover:bg-[#0c284f] text-[#D4AF37] font-bold px-4 py-2 rounded-xl text-xs shadow transition flex items-center gap-1.5"
                               >
                                 <ShieldCheck className="w-3.5 h-3.5" />
-                                <span>Submit Task</span>
+                                <span>Complete &amp; Claim</span>
                               </button>
                             )}
                           </div>
@@ -334,8 +337,11 @@ export const Tasks: React.FC = () => {
             className="relative z-10 bg-white rounded-3xl shadow-2xl border border-gray-100 w-full max-w-md p-6 space-y-4"
           >
             <div>
-              <h3 className="font-black text-[#071A33] text-lg">Submit Task for Review</h3>
+              <h3 className="font-black text-[#071A33] text-lg">Complete Task &amp; Claim Reward</h3>
               <p className="text-xs text-gray-500 mt-0.5">{selected.task.title}</p>
+              <span className="inline-block mt-2 text-xs font-black bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-lg">
+                Instant Reward: PKR {Number(selected.task.reward ?? 0).toLocaleString()}
+              </span>
             </div>
 
             <div className="space-y-1.5">
@@ -380,7 +386,11 @@ export const Tasks: React.FC = () => {
                 className="px-5 py-2 rounded-xl bg-[#071A33] hover:bg-[#0c284f] text-[#D4AF37] font-bold text-xs flex items-center gap-1.5 disabled:opacity-50"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{submitting ? 'Submitting...' : 'Submit for Review'}</span>
+                <span>
+                  {submitting
+                    ? 'Claiming Reward...'
+                    : `Complete & Claim PKR ${Number(selected.task.reward ?? 0).toLocaleString()}`}
+                </span>
               </button>
             </div>
           </form>

@@ -125,6 +125,7 @@ export interface TaskSubmission {
   taskId: string;
   taskTitle: string;
   planId?: string;
+  purchaseId?: string;
   reward: number;
   proofText?: string;
   proofUrl?: string;
@@ -227,6 +228,7 @@ export interface AdminAuditLog {
     | 'task_submission'
     | 'deposit'
     | 'withdrawal'
+    | 'wallet_reward'
     | 'referral_settings'
     | 'website_settings';
   targetId: string;

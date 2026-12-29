@@ -12,7 +12,7 @@ import {
 import { getAuthErrorMessage } from '../services/authService';
 
 export const Deposit: React.FC = () => {
-  const { settings, deposits, requestDeposit, showNotification } = useApp();
+  const { user, settings, deposits, requestDeposit, showNotification } = useApp();
   const [method, setMethod] = useState<'JazzCash' | 'Easypaisa'>('JazzCash');
   const [amount, setAmount] = useState<string>('');
   const [transactionId, setTransactionId] = useState<string>('');
@@ -69,20 +69,31 @@ export const Deposit: React.FC = () => {
             Submit your transfer details and Transaction ID (TID) for verification. Duplicate TIDs are blocked upon approval.
           </p>
         </div>
-        <div className="bg-white/10 px-4 py-3 rounded-2xl border border-[#D4AF37]/40 text-right text-xs">
-          <span className="block text-gray-300">Deposit Limits</span>
-          <span className="font-black text-[#D4AF37] text-sm">
-            PKR {minDeposit.toLocaleString()}
-            {maxDeposit > 0 ? ` – ${maxDeposit.toLocaleString()}` : '+'}
-          </span>
+        <div className="flex flex-wrap gap-3">
+          <div className="bg-white/10 px-4 py-3 rounded-2xl border border-[#D4AF37]/40 text-right text-xs">
+            <span className="block text-gray-300">Available Wallet Balance</span>
+            <span className="font-black text-[#D4AF37] text-sm">
+              PKR {user.balance.toLocaleString()}
+            </span>
+            <span className="block text-[11px] text-emerald-300 mt-0.5">
+              Approved Deposits: PKR {user.totalDeposits.toLocaleString()}
+            </span>
+          </div>
+          <div className="bg-white/10 px-4 py-3 rounded-2xl border border-white/20 text-right text-xs">
+            <span className="block text-gray-300">Deposit Limits</span>
+            <span className="font-black text-white text-sm">
+              PKR {minDeposit.toLocaleString()}
+              {maxDeposit > 0 ? ` – ${maxDeposit.toLocaleString()}` : '+'}
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Honest Server-Side Verification Notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
-        <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+      {/* Verification & Auto-Credit Notice */}
+      <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-900 flex items-start gap-2.5">
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
         <span>
-          <strong>Verification &amp; Wallet Credit Policy:</strong> Your deposit request is saved directly to Firebase Realtime Database as <code>pending</code>. Wallet balances are never credited from the browser—actual crediting happens only after verified admin review and trusted server-side processing.
+          <strong>Automatic Wallet Credit:</strong> Your deposit request starts as <code>pending</code>. Once the administrator verifies and approves your Transaction ID (TID), the approved amount is credited to your wallet balance automatically in real time.
         </span>
       </div>
 

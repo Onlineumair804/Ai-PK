@@ -26,10 +26,12 @@ import {
   fetchTasksFromRtdb,
   fetchSettingsFromRtdb,
 } from '../services/adminService';
+import { ref, onValue } from 'firebase/database';
 import {
   fetchUserPurchases,
   fetchUserPurchaseRequests,
   submitPlanPurchaseRequest,
+  purchasePlanWithBalance,
   fetchUserDeposits,
   submitDepositRequest,
   fetchUserWithdrawals,
@@ -39,7 +41,7 @@ import {
   fetchUserTransactions,
   fetchUserReferralCommissions,
 } from '../services/userService';
-import { auth, isFirebaseConfigured } from '../lib/firebase';
+import { auth, rtdb, isFirebaseConfigured } from '../lib/firebase';
 
 const EMPTY_USER: User = {
   id: '',
@@ -92,8 +94,9 @@ interface AppContextType {
   setTasksExternal: (next: TaskItem[]) => void;
   setSettingsExternal: (next: AdminSettings) => void;
 
-  // Real RTDB User Request Actions (no client-side wallet mutations)
+  // Real RTDB User Actions
   requestPlanPurchase: (planId: string) => Promise<PlanPurchaseRequest>;
+  buyPlanNow: (planId: string) => Promise<UserPlanPurchase>;
   submitTask: (
     purchaseId: string,
     task: TaskItem,
@@ -323,6 +326,92 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubscribe();
   }, [hydrateAuthenticatedUser]);
 
+  // Real-time RTDB listeners so approved deposits, rewards, and wallet balance update instantly
+  useEffect(() => {
+    if (!isFirebaseConfigured || !rtdb || !user.id) return;
+    const uid = user.id;
+
+    const toMs = (val: number | string | undefined): number => {
+      if (typeof val === 'number') return val;
+      if (typeof val === 'string') {
+        const parsed = Date.parse(val);
+        return Number.isNaN(parsed) ? 0 : parsed;
+      }
+      return 0;
+    };
+
+    const unsubWallet = onValue(
+      ref(rtdb, `wallets/${uid}`),
+      (snap) => {
+        if (!snap.exists()) return;
+        const w = snap.val() as Partial<{
+          balance: number;
+          pendingBalance: number;
+          totalEarnings: number;
+          totalDeposits: number;
+          totalWithdrawn: number;
+        }>;
+        setUser((prev) =>
+          prev.id !== uid
+            ? prev
+            : {
+                ...prev,
+                balance: typeof w.balance === 'number' ? w.balance : 0,
+                pendingBalance: typeof w.pendingBalance === 'number' ? w.pendingBalance : 0,
+                totalEarnings: typeof w.totalEarnings === 'number' ? w.totalEarnings : 0,
+                totalDeposits: typeof w.totalDeposits === 'number' ? w.totalDeposits : 0,
+                totalWithdrawn: typeof w.totalWithdrawn === 'number' ? w.totalWithdrawn : 0,
+              }
+        );
+      },
+      () => {
+        // Ignore transient permission errors before rules publish
+      }
+    );
+
+    const unsubDeposits = onValue(
+      ref(rtdb, `deposits/${uid}`),
+      (snap) => {
+        if (!snap.exists()) {
+          setDeposits([]);
+          return;
+        }
+        const raw = snap.val() as Record<string, DepositRequest>;
+        const list = Object.entries(raw)
+          .map(([id, item]) => ({ ...item, id: item.id || id, userId: item.userId || uid }))
+          .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+        setDeposits(list);
+      },
+      () => {
+        // Ignore transient permission errors
+      }
+    );
+
+    const unsubTx = onValue(
+      ref(rtdb, `transactions/${uid}`),
+      (snap) => {
+        if (!snap.exists()) {
+          setTransactions([]);
+          return;
+        }
+        const raw = snap.val() as Record<string, WalletTransaction>;
+        const list = Object.entries(raw)
+          .map(([id, item]) => ({ ...item, id: item.id || id, userId: item.userId || uid }))
+          .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+        setTransactions(list);
+      },
+      () => {
+        // Ignore transient permission errors
+      }
+    );
+
+    return () => {
+      unsubWallet();
+      unsubDeposits();
+      unsubTx();
+    };
+  }, [user.id]);
+
   const activateAdminSessionIfVerified = useCallback(async (): Promise<boolean> => {
     const uid = auth?.currentUser?.uid || user.id;
     const verified = uid ? await checkIsAdmin(uid) : false;
@@ -391,6 +480,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [plans, showNotification, user.name]
   );
 
+  const buyPlanNow = useCallback(
+    async (planId: string): Promise<UserPlanPurchase> => {
+      const plan = plans.find((p) => p.id === planId);
+      if (!plan) {
+        throw new Error('Selected plan could not be found.');
+      }
+      if (user.balance < plan.price) {
+        const shortfall = Number((plan.price - user.balance).toFixed(2));
+        throw new Error(
+          `No Balance / Insufficient Balance. Plan "${plan.name}" requires PKR ${plan.price.toLocaleString()}, your balance is PKR ${user.balance.toLocaleString()}. Please deposit PKR ${shortfall.toLocaleString()} more.`
+        );
+      }
+      const { purchase, wallet, transaction } = await purchasePlanWithBalance(plan, user.name);
+      setPurchases((prev) => [purchase, ...prev]);
+      setTransactions((prev) => [transaction, ...prev]);
+      setUser((prev) => ({
+        ...prev,
+        balance: wallet.balance,
+        pendingBalance: wallet.pendingBalance,
+        totalEarnings: wallet.totalEarnings,
+        totalDeposits: wallet.totalDeposits,
+        totalWithdrawn: wallet.totalWithdrawn,
+      }));
+      showNotification(
+        `Plan "${plan.name}" purchased and activated! PKR ${Number(plan.price).toLocaleString()} deducted from your wallet.`,
+        'success'
+      );
+      return purchase;
+    },
+    [plans, showNotification, user.balance, user.name]
+  );
+
   const submitTask = useCallback(
     async (
       purchaseId: string,
@@ -407,7 +528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       setTaskSubmissions((prev) => [created, ...prev]);
       showNotification(
-        `Task "${task.title}" submitted for review. Reward requires verified approval & server-side credit.`,
+        `Task completed! PKR ${Number(created.reward).toLocaleString()} reward credited to your wallet immediately.`,
         'success'
       );
       return created;
@@ -562,6 +683,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTasksExternal: setTasks,
         setSettingsExternal: setSettings,
         requestPlanPurchase,
+        buyPlanNow,
         submitTask,
         requestDeposit,
         requestWithdrawal,
