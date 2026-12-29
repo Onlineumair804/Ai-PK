@@ -23,7 +23,7 @@ function toMs(val: number | string | undefined): number {
 }
 
 export const Invite: React.FC = () => {
-  const { user, settings, referralCommissions, teamMembers } = useApp();
+  const { user, settings, referralCommissions, teamMembers, transactions } = useApp();
   const [copied, setCopied] = useState(false);
   const [levelFilter, setLevelFilter] = useState<'all' | 1 | 2 | 3>('all');
 
@@ -41,20 +41,42 @@ export const Invite: React.FC = () => {
     setTimeout(() => setCopied(false), 2500);
   };
 
+  // Fallback commission rows from /transactions so earned referral bonuses always show even before republishing rules
+  const effectiveCommissions = useMemo(() => {
+    if (referralCommissions.length > 0) return referralCommissions;
+    return transactions
+      .filter((tx) => tx.type === 'referral_commission' && tx.direction === 'credit')
+      .map((tx) => {
+        const matchLevel = /L([123])/i.exec(tx.description || '');
+        const matchName = /from\s+(.+?)\s*\(TID:/i.exec(tx.description || '');
+        const level = (matchLevel ? Number(matchLevel[1]) : 1) as 1 | 2 | 3;
+        return {
+          id: tx.id,
+          userId: tx.userId,
+          fromUserId: matchName ? matchName[1].trim() : tx.referenceId || tx.id,
+          fromUserName: matchName ? matchName[1].trim() : 'Team Member',
+          level,
+          amount: Number(tx.amount) || 0,
+          source: tx.description || 'Referral commission',
+          createdAt: tx.createdAt,
+        };
+      });
+  }, [referralCommissions, transactions]);
+
   const levelStats = useMemo(() => {
     const stats = {
       1: { count: 0, total: 0 },
       2: { count: 0, total: 0 },
       3: { count: 0, total: 0 },
     };
-    for (const c of referralCommissions) {
+    for (const c of effectiveCommissions) {
       if (c.level === 1 || c.level === 2 || c.level === 3) {
         stats[c.level].count += 1;
         stats[c.level].total += Number(c.amount) || 0;
       }
     }
     return stats;
-  }, [referralCommissions]);
+  }, [effectiveCommissions]);
 
   // Merge live /referrals/{referralCode} members with any historical members found in commission records
   const mergedTeam = useMemo<MergedTeamMember[]>(() => {
@@ -75,7 +97,7 @@ export const Invite: React.FC = () => {
       });
     }
 
-    for (const comm of referralCommissions) {
+    for (const comm of effectiveCommissions) {
       const key = comm.fromUserId || comm.fromUserName;
       if (!key) continue;
       const existing = map.get(key);
@@ -103,7 +125,7 @@ export const Invite: React.FC = () => {
     return Array.from(map.values()).sort(
       (a, b) => toMs(b.joinedAt) - toMs(a.joinedAt)
     );
-  }, [teamMembers, referralCommissions]);
+  }, [teamMembers, effectiveCommissions]);
 
   const filteredTeam = useMemo(() => {
     if (levelFilter === 'all') return mergedTeam;
@@ -112,11 +134,11 @@ export const Invite: React.FC = () => {
 
   const totalCommission = useMemo(
     () =>
-      referralCommissions.reduce(
+      effectiveCommissions.reduce(
         (sum, c) => sum + (Number(c.amount) || 0),
         0
       ),
-    [referralCommissions]
+    [effectiveCommissions]
   );
 
   const l1TeamCount = mergedTeam.filter((m) => m.level === 1).length;
@@ -398,14 +420,14 @@ export const Invite: React.FC = () => {
       <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-sm border border-gray-100 space-y-4">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
           <h3 className="font-black text-[#071A33] text-lg">
-            Referral Commission History ({referralCommissions.length})
+            Referral Commission History ({effectiveCommissions.length})
           </h3>
           <span className="text-[11px] text-gray-400">
             Credited automatically on approved deposits
           </span>
         </div>
 
-        {referralCommissions.length === 0 ? (
+        {effectiveCommissions.length === 0 ? (
           <p className="text-xs text-gray-500 py-8 text-center">
             No verified referral commissions recorded yet.
           </p>
@@ -423,7 +445,7 @@ export const Invite: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {referralCommissions.map((item) => (
+                {effectiveCommissions.map((item) => (
                   <tr key={item.id} className="hover:bg-gray-50/50">
                     <td className="p-3 font-mono text-xs text-gray-500">{item.id}</td>
                     <td className="p-3 font-bold text-[#071A33]">

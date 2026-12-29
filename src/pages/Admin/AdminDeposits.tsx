@@ -64,12 +64,19 @@ export const AdminDeposits: React.FC = () => {
         decision === 'approved' && result.commissionsPaidCount > 0
           ? ` + ${result.commissionsPaidCount} referral commission(s) (PKR ${result.commissionsTotal.toLocaleString()}) credited.`
           : '';
+      const warningSuffix =
+        result.warnings && result.warnings.length > 0
+          ? ` (${result.warnings.join(' ')})`
+          : '';
       showNotification(
         decision === 'approved'
-          ? `Deposit TID ${dep.transactionId} approved! PKR ${Number(dep.amount).toLocaleString()} credited to ${dep.userName || 'user'}'s wallet in real time.${refSuffix}`
+          ? `Deposit TID ${dep.transactionId} approved! PKR ${Number(dep.amount).toLocaleString()} credited to ${dep.userName || 'user'}'s wallet.${refSuffix}${warningSuffix}`
           : `Deposit TID ${dep.transactionId} rejected.`,
-        decision === 'approved' ? 'success' : 'info'
+        decision === 'approved' ? (warningSuffix ? 'info' : 'success') : 'info'
       );
+      if (warningSuffix) {
+        setError(result.warnings.join(' '));
+      }
       setRejecting(null);
       setRejectReason('');
       await loadDeposits();

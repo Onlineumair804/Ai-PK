@@ -674,7 +674,7 @@ export async function reviewDepositRequest(
   deposit: DepositRequest,
   decision: 'approved' | 'rejected',
   rejectReason = ''
-): Promise<{ commissionsPaidCount: number; commissionsTotal: number }> {
+): Promise<{ commissionsPaidCount: number; commissionsTotal: number; warnings: string[] }> {
   const { currentUser, rtdb: db } = await requireVerifiedAdmin();
   const depRef = ref(db, `deposits/${deposit.userId}/${deposit.id}`);
   const snap = await get(depRef);
@@ -690,6 +690,7 @@ export async function reviewDepositRequest(
 
   let commissionsPaidCount = 0;
   let commissionsTotal = 0;
+  const warnings: string[] = [];
 
   if (decision === 'approved') {
     const tidKey = normalizeTidKey(latest.transactionId);
@@ -705,11 +706,7 @@ export async function reviewDepositRequest(
     }
 
     const amount = Number(latest.amount);
-    const [walletSnap, usersSnap, settingsSnap] = await Promise.all([
-      get(ref(db, `wallets/${deposit.userId}`)),
-      get(ref(db, 'users')),
-      get(ref(db, 'settings')),
-    ]);
+    const walletSnap = await get(ref(db, `wallets/${deposit.userId}`));
 
     const existingWallet = walletSnap.exists()
       ? (walletSnap.val() as Partial<WalletSummary>)
@@ -727,8 +724,9 @@ export async function reviewDepositRequest(
     const txRef = push(ref(db, `transactions/${deposit.userId}`));
     const txId = txRef.key!;
 
-    // Atomically reserve TID, mark deposit approved, credit user wallet, and append ledger tx
-    const updates: Record<string, unknown> = {
+    // 1. Atomically reserve TID, mark deposit approved, credit depositor wallet, and append ledger tx.
+    // Kept separate from referral history/team index writes so unpublished rules on new nodes never block approvals.
+    const coreUpdates: Record<string, unknown> = {
       [`usedTransactionIds/${tidKey}`]: {
         depositId: deposit.id,
         userId: deposit.userId,
@@ -760,125 +758,167 @@ export async function reviewDepositRequest(
       },
     };
 
-    // 3-Level Referral Commission distribution (atomically with deposit approval)
-    if (usersSnap.exists() && settingsSnap.exists()) {
-      const allUsers = usersSnap.val() as Record<string, UserProfileRecord>;
-      const liveSettings = settingsSnap.val() as Partial<AdminSettings>;
-      const levelRates: Array<{ level: 1 | 2 | 3; rate: number }> = [
-        { level: 1, rate: Number(liveSettings.level1Commission ?? 0) },
-        { level: 2, rate: Number(liveSettings.level2Commission ?? 0) },
-        { level: 3, rate: Number(liveSettings.level3Commission ?? 0) },
-      ];
+    await update(ref(db), coreUpdates);
 
-      const byCode = new Map<string, UserProfileRecord>();
-      for (const [uidKey, profile] of Object.entries(allUsers)) {
-        if (!profile || typeof profile !== 'object') continue;
-        const code = (profile.referralCode || '').trim().toUpperCase();
-        if (code) {
-          byCode.set(code, { ...profile, uid: profile.uid || uidKey });
-        }
-      }
+    // 2. 3-Level Referral Commission distribution + My Team index (never rolls back approved deposit)
+    try {
+      const [usersSnap, settingsSnap] = await Promise.all([
+        get(ref(db, 'users')),
+        get(ref(db, 'settings')),
+      ]);
 
-      const depositorProfile = allUsers[deposit.userId];
-      const visited = new Set<string>([deposit.userId]);
-      let nextRefCode = (depositorProfile?.referredBy || '').trim().toUpperCase();
+      if (usersSnap.exists()) {
+        const allUsers = usersSnap.val() as Record<string, UserProfileRecord>;
+        const depositorProfile = allUsers[deposit.userId];
+        const directRefCode = (depositorProfile?.referredBy || '').trim().toUpperCase();
 
-      // Ensure depositor is indexed in their direct referrer's My Team list
-      if (depositorProfile && nextRefCode && depositorProfile.referralCode && depositorProfile.referralCode !== nextRefCode) {
-        const joinedAtMs =
-          typeof depositorProfile.createdAt === 'number' && depositorProfile.createdAt > 0
-            ? depositorProfile.createdAt
-            : Date.now();
-        updates[`referrals/${nextRefCode}/${deposit.userId}`] = {
-          uid: deposit.userId,
-          name: (depositorProfile.name || latest.userName || 'Member').trim().slice(0, 100),
-          referralCode: depositorProfile.referralCode.trim().toUpperCase(),
-          referredBy: nextRefCode,
-          phoneMasked: depositorProfile.phone ? maskPhoneNumber(depositorProfile.phone) : '',
-          joinedAt: Math.min(joinedAtMs, Date.now()),
-        };
-      }
-
-      for (const { level, rate } of levelRates) {
-        if (!nextRefCode) break;
-        const referrer = byCode.get(nextRefCode);
-        if (!referrer || !referrer.uid || visited.has(referrer.uid)) break;
-        visited.add(referrer.uid);
-
-        const commAmount =
-          Number.isFinite(rate) && rate > 0
-            ? Number(((amount * Math.min(rate, 50)) / 100).toFixed(2))
-            : 0;
-
-        if (commAmount > 0) {
-          const refWalletSnap = await get(ref(db, `wallets/${referrer.uid}`));
-          const rw = refWalletSnap.exists()
-            ? (refWalletSnap.val() as Partial<WalletSummary>)
-            : {};
-          const rBalance = typeof rw.balance === 'number' ? rw.balance : 0;
-          const rPending = typeof rw.pendingBalance === 'number' ? rw.pendingBalance : 0;
-          const rEarnings = typeof rw.totalEarnings === 'number' ? rw.totalEarnings : 0;
-          const rDeposits = typeof rw.totalDeposits === 'number' ? rw.totalDeposits : 0;
-          const rWithdrawn = typeof rw.totalWithdrawn === 'number' ? rw.totalWithdrawn : 0;
-
-          const commRef = push(ref(db, `referralCommissions/${referrer.uid}`));
-          const commId = commRef.key!;
-          const refTxRef = push(ref(db, `transactions/${referrer.uid}`));
-          const refTxId = refTxRef.key!;
-          const fromName = (
-            latest.userName ||
-            depositorProfile?.name ||
-            deposit.userName ||
-            'Member'
-          ).slice(0, 100);
-          const sourceText = `Level ${level} (${rate}%) deposit by ${fromName} (TID: ${latest.transactionId})`.slice(
-            0,
-            200
-          );
-
-          updates[`wallets/${referrer.uid}`] = {
-            balance: Number((rBalance + commAmount).toFixed(2)),
-            pendingBalance: rPending,
-            totalEarnings: Number((rEarnings + commAmount).toFixed(2)),
-            totalDeposits: rDeposits,
-            totalWithdrawn: rWithdrawn,
-            updatedAt: serverTimestamp(),
-          };
-          updates[`referralCommissions/${referrer.uid}/${commId}`] = {
-            id: commId,
-            userId: referrer.uid,
-            fromUserId: deposit.userId,
-            fromUserName: fromName,
-            level,
-            amount: commAmount,
-            source: sourceText,
-            createdAt: serverTimestamp(),
-          };
-          updates[`transactions/${referrer.uid}/${refTxId}`] = {
-            id: refTxId,
-            userId: referrer.uid,
-            userName: (referrer.name || 'AI PK EARN User').slice(0, 100),
-            type: 'referral_commission',
-            direction: 'credit',
-            amount: commAmount,
-            description: `Referral L${level} commission from ${fromName} (TID: ${latest.transactionId})`.slice(
-              0,
-              240
-            ),
-            referenceId: deposit.id,
-            status: 'completed',
-            createdAt: serverTimestamp(),
-          };
-
-          commissionsPaidCount += 1;
-          commissionsTotal = Number((commissionsTotal + commAmount).toFixed(2));
+        // Sync depositor into direct referrer's My Team index (non-blocking)
+        if (
+          depositorProfile &&
+          directRefCode &&
+          depositorProfile.referralCode &&
+          depositorProfile.referralCode.trim().toUpperCase() !== directRefCode
+        ) {
+          try {
+            const joinedAtVal =
+              typeof depositorProfile.createdAt === 'number' && depositorProfile.createdAt > 0
+                ? depositorProfile.createdAt
+                : serverTimestamp();
+            await set(ref(db, `referrals/${directRefCode}/${deposit.userId}`), {
+              uid: deposit.userId,
+              name: (depositorProfile.name || latest.userName || 'Member').trim().slice(0, 100),
+              referralCode: depositorProfile.referralCode.trim().toUpperCase(),
+              referredBy: directRefCode,
+              phoneMasked: depositorProfile.phone ? maskPhoneNumber(depositorProfile.phone) : '',
+              joinedAt: joinedAtVal,
+            });
+          } catch {
+            warnings.push(
+              'My Team index (/referrals) skipped — publish updated database.rules.json to enable live team list.'
+            );
+          }
         }
 
-        nextRefCode = (referrer.referredBy || '').trim().toUpperCase();
+        if (settingsSnap.exists()) {
+          const liveSettings = settingsSnap.val() as Partial<AdminSettings>;
+          const levelRates: Array<{ level: 1 | 2 | 3; rate: number }> = [
+            { level: 1, rate: Number(liveSettings.level1Commission ?? 0) },
+            { level: 2, rate: Number(liveSettings.level2Commission ?? 0) },
+            { level: 3, rate: Number(liveSettings.level3Commission ?? 0) },
+          ];
+
+          const byCode = new Map<string, UserProfileRecord>();
+          for (const [uidKey, profile] of Object.entries(allUsers)) {
+            if (!profile || typeof profile !== 'object') continue;
+            const code = (profile.referralCode || '').trim().toUpperCase();
+            if (code) {
+              byCode.set(code, { ...profile, uid: profile.uid || uidKey });
+            }
+          }
+
+          const visited = new Set<string>([deposit.userId]);
+          let nextRefCode = directRefCode;
+          let commissionLogFailed = false;
+
+          for (const { level, rate } of levelRates) {
+            if (!nextRefCode) break;
+            const referrer = byCode.get(nextRefCode);
+            if (!referrer || !referrer.uid || visited.has(referrer.uid)) break;
+            visited.add(referrer.uid);
+
+            const commAmount =
+              Number.isFinite(rate) && rate > 0
+                ? Number(((amount * Math.min(rate, 50)) / 100).toFixed(2))
+                : 0;
+
+            if (commAmount > 0) {
+              const refWalletSnap = await get(ref(db, `wallets/${referrer.uid}`));
+              const rw = refWalletSnap.exists()
+                ? (refWalletSnap.val() as Partial<WalletSummary>)
+                : {};
+              const rBalance = typeof rw.balance === 'number' ? rw.balance : 0;
+              const rPending = typeof rw.pendingBalance === 'number' ? rw.pendingBalance : 0;
+              const rEarnings = typeof rw.totalEarnings === 'number' ? rw.totalEarnings : 0;
+              const rDeposits = typeof rw.totalDeposits === 'number' ? rw.totalDeposits : 0;
+              const rWithdrawn = typeof rw.totalWithdrawn === 'number' ? rw.totalWithdrawn : 0;
+
+              const refTxRef = push(ref(db, `transactions/${referrer.uid}`));
+              const refTxId = refTxRef.key!;
+              const fromName = (
+                latest.userName ||
+                depositorProfile?.name ||
+                deposit.userName ||
+                'Member'
+              ).slice(0, 100);
+              const sourceText = `Level ${level} (${rate}%) deposit by ${fromName} (TID: ${latest.transactionId})`.slice(
+                0,
+                200
+              );
+
+              // Credit referrer wallet & transaction ledger first (uses existing rules)
+              await update(ref(db), {
+                [`wallets/${referrer.uid}`]: {
+                  balance: Number((rBalance + commAmount).toFixed(2)),
+                  pendingBalance: rPending,
+                  totalEarnings: Number((rEarnings + commAmount).toFixed(2)),
+                  totalDeposits: rDeposits,
+                  totalWithdrawn: rWithdrawn,
+                  updatedAt: serverTimestamp(),
+                },
+                [`transactions/${referrer.uid}/${refTxId}`]: {
+                  id: refTxId,
+                  userId: referrer.uid,
+                  userName: (referrer.name || 'AI PK EARN User').slice(0, 100),
+                  type: 'referral_commission',
+                  direction: 'credit',
+                  amount: commAmount,
+                  description: `Referral L${level} commission from ${fromName} (TID: ${latest.transactionId})`.slice(
+                    0,
+                    240
+                  ),
+                  referenceId: deposit.id,
+                  status: 'completed',
+                  createdAt: serverTimestamp(),
+                },
+              });
+
+              commissionsPaidCount += 1;
+              commissionsTotal = Number((commissionsTotal + commAmount).toFixed(2));
+
+              // Also append to /referralCommissions (non-blocking if rules aren't republished yet)
+              try {
+                const commRef = push(ref(db, `referralCommissions/${referrer.uid}`));
+                const commId = commRef.key!;
+                await set(commRef, {
+                  id: commId,
+                  userId: referrer.uid,
+                  fromUserId: deposit.userId,
+                  fromUserName: fromName,
+                  level,
+                  amount: commAmount,
+                  source: sourceText,
+                  createdAt: serverTimestamp(),
+                });
+              } catch {
+                commissionLogFailed = true;
+              }
+            }
+
+            nextRefCode = (referrer.referredBy || '').trim().toUpperCase();
+          }
+
+          if (commissionLogFailed) {
+            warnings.push(
+              'Referral wallet credit succeeded, but /referralCommissions history log needs updated database.rules.json published.'
+            );
+          }
+        }
       }
+    } catch {
+      warnings.push(
+        'Deposit approved and wallet credited. Referral bonus step hit a database rule error.'
+      );
     }
-
-    await update(ref(db), updates);
   } else {
     const updates: Record<string, unknown> = {
       status: 'rejected',
@@ -891,16 +931,20 @@ export async function reviewDepositRequest(
     await update(depRef, updates);
   }
 
-  await writeAuditLog(
-    decision === 'approved' ? 'APPROVE_DEPOSIT' : 'REJECT_DEPOSIT',
-    'deposit',
-    deposit.id,
-    decision === 'approved'
-      ? `Approved deposit TID ${latest.transactionId} and credited PKR ${latest.amount} to user ${deposit.userId}.${commissionsPaidCount > 0 ? ` Paid ${commissionsPaidCount} referral commission(s) totaling PKR ${commissionsTotal}.` : ''}`
-      : `Rejected deposit TID ${latest.transactionId} (PKR ${latest.amount}, user ${deposit.userId}).`
-  );
+  try {
+    await writeAuditLog(
+      decision === 'approved' ? 'APPROVE_DEPOSIT' : 'REJECT_DEPOSIT',
+      'deposit',
+      deposit.id,
+      decision === 'approved'
+        ? `Approved deposit TID ${latest.transactionId} and credited PKR ${latest.amount} to user ${deposit.userId}.${commissionsPaidCount > 0 ? ` Paid ${commissionsPaidCount} referral commission(s) totaling PKR ${commissionsTotal}.` : ''}`
+        : `Rejected deposit TID ${latest.transactionId} (PKR ${latest.amount}, user ${deposit.userId}).`
+    );
+  } catch {
+    // Non-blocking audit log error
+  }
 
-  return { commissionsPaidCount, commissionsTotal };
+  return { commissionsPaidCount, commissionsTotal, warnings };
 }
 
 /**
@@ -1083,7 +1127,6 @@ export async function syncAllReferralsIndexForAdmin(): Promise<{ syncedCount: nu
 
   const allUsers = usersSnap.val() as Record<string, UserProfileRecord>;
   const updates: Record<string, unknown> = {};
-  const nowMs = Date.now();
   let syncedCount = 0;
 
   for (const [uidKey, profile] of Object.entries(allUsers)) {
@@ -1093,10 +1136,10 @@ export async function syncAllReferralsIndexForAdmin(): Promise<{ syncedCount: nu
     const referralCode = (profile.referralCode || '').trim().toUpperCase();
     if (!referredBy || !referralCode || referredBy === referralCode) continue;
 
-    const joinedAtMs =
+    const joinedAtVal =
       typeof profile.createdAt === 'number' && profile.createdAt > 0
-        ? Math.min(profile.createdAt, nowMs)
-        : nowMs;
+        ? profile.createdAt
+        : serverTimestamp();
 
     updates[`referrals/${referredBy}/${uid}`] = {
       uid,
@@ -1104,7 +1147,7 @@ export async function syncAllReferralsIndexForAdmin(): Promise<{ syncedCount: nu
       referralCode,
       referredBy,
       phoneMasked: profile.phone ? maskPhoneNumber(profile.phone) : '',
-      joinedAt: joinedAtMs,
+      joinedAt: joinedAtVal,
     };
     syncedCount += 1;
   }

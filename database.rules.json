@@ -432,7 +432,7 @@
           "referralCode": { ".validate": "newData.isString() && newData.val().matches(/^AIPK[A-Z0-9]{6}$/) && newData.val() !== $refCode" },
           "referredBy": { ".validate": "newData.isString() && newData.val() === $refCode" },
           "phoneMasked": { ".validate": "newData.isString() && newData.val().length <= 25" },
-          "joinedAt": { ".validate": "newData.isNumber() && (!data.exists() ? newData.val() <= now : newData.val() === data.val())" },
+          "joinedAt": { ".validate": "newData.isNumber() && (!data.exists() ? newData.val() <= now + 300000 : newData.val() === data.val())" },
           "$other": { ".validate": false }
         }
       }
