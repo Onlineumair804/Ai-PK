@@ -21,6 +21,7 @@ import {
   loginAdmin,
   getAuthErrorMessage,
 } from '../services/authService';
+import { useApp } from '../context/AppContext';
 
 type AuthMode = 'login' | 'register' | 'admin';
 
@@ -44,10 +45,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [referredBy, setReferredBy] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const { authError, setAuthError } = useApp();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const resetFeedback = () => {
     setError(null);
+    setAuthError(null);
     setSuccessMessage(null);
   };
 
@@ -89,7 +92,11 @@ export const AuthView: React.FC<AuthViewProps> = ({
         await loginUser(email, password);
       }
     } catch (err) {
-      setError(getAuthErrorMessage(err));
+      const msg = getAuthErrorMessage(err);
+      setError(msg);
+      if (mode === 'admin') {
+        setAuthError(msg);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -217,10 +224,10 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
             )}
 
-            {error && (
+            {(error || authError) && (
               <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-3 text-xs font-medium flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
-                <span>{error}</span>
+                <span>{error || authError}</span>
               </div>
             )}
 

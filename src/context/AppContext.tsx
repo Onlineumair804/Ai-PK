@@ -77,6 +77,8 @@ interface AppContextType {
   setIsAdminMode: (admin: boolean) => void;
   notification: { message: string; type: 'success' | 'error' | 'info' } | null;
   showNotification: (message: string, type?: 'success' | 'error' | 'info') => void;
+  authError: string | null;
+  setAuthError: (message: string | null) => void;
 
   // Auth & Profile Actions
   logout: () => Promise<void>;
@@ -151,6 +153,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     message: string;
     type: 'success' | 'error' | 'info';
   } | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const showNotification = useCallback(
     (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -548,6 +551,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsAdminMode,
         notification,
         showNotification,
+        authError,
+        setAuthError,
         logout,
         refreshProfile,
         refreshUserData,

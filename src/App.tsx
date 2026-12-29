@@ -135,8 +135,10 @@ const AppContent: React.FC = () => {
             </div>
             <div className="space-y-2">
               <h1 className="text-2xl font-black text-[#071A33]">Admin Access Denied</h1>
-              <p className="text-xs text-gray-600">
-                Your account (<strong>{user.email}</strong>) is not authorized in Firebase Realtime Database at <code>/admins/{user.id}</code>. Ordinary users cannot access <code>/admin</code>.
+              <p className="text-xs text-gray-600 leading-relaxed">
+                Your account (<strong>{user.email}</strong>) is not authorized in Firebase Realtime Database at{' '}
+                <code className="bg-gray-100 px-1.5 py-0.5 rounded font-mono break-all">/admins/{user.id}</code>{' '}
+                with boolean value <code>true</code> (not string <code>&quot;true&quot;</code>).
               </p>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 justify-center">
