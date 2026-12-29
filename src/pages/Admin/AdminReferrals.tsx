@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Share2, Save, RefreshCw, AlertCircle } from 'lucide-react';
+import { Share2, Save, RefreshCw, AlertCircle, Users } from 'lucide-react';
 import {
   fetchReferralCommissionsForAdmin,
   fetchSettingsFromRtdb,
   saveSettingsToRtdb,
+  syncAllReferralsIndexForAdmin,
 } from '../../services/adminService';
 import { getAuthErrorMessage } from '../../services/authService';
 import { ReferralCommission } from '../../types';
@@ -17,6 +18,7 @@ export const AdminReferrals: React.FC = () => {
   const [commissions, setCommissions] = useState<ReferralCommission[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [syncingTeam, setSyncingTeam] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
@@ -68,6 +70,24 @@ export const AdminReferrals: React.FC = () => {
     }
   };
 
+  const handleSyncTeam = async () => {
+    setSyncingTeam(true);
+    setError(null);
+    try {
+      const result = await syncAllReferralsIndexForAdmin();
+      showNotification(
+        result.syncedCount > 0
+          ? `Synced ${result.syncedCount} referred member(s) into My Team.`
+          : 'No referred users found to sync yet.',
+        'success'
+      );
+    } catch (err) {
+      setError(getAuthErrorMessage(err));
+    } finally {
+      setSyncingTeam(false);
+    }
+  };
+
   const totalPaid = commissions.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
   const level1Count = commissions.filter((c) => c.level === 1).length;
   const level2Count = commissions.filter((c) => c.level === 2).length;
@@ -87,15 +107,27 @@ export const AdminReferrals: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => void loadData()}
-          disabled={loading}
-          className="bg-[#D4AF37] hover:bg-[#c29d2f] text-[#071A33] font-bold px-4 py-2.5 rounded-xl text-xs shadow transition flex items-center gap-2 disabled:opacity-50"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handleSyncTeam()}
+            disabled={syncingTeam || loading}
+            className="bg-white/10 hover:bg-white/20 text-white border border-[#D4AF37]/50 font-bold px-4 py-2.5 rounded-xl text-xs shadow transition flex items-center gap-2 disabled:opacity-50"
+          >
+            <Users className="w-4 h-4 text-[#D4AF37]" />
+            <span>{syncingTeam ? 'Syncing...' : 'Sync Existing Team'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void loadData()}
+            disabled={loading}
+            className="bg-[#D4AF37] hover:bg-[#c29d2f] text-[#071A33] font-bold px-4 py-2.5 rounded-xl text-xs shadow transition flex items-center gap-2 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </div>
 
       {error && (

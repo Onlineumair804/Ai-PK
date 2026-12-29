@@ -10,6 +10,7 @@ import {
   WithdrawalRequest,
   WalletTransaction,
   ReferralCommission,
+  TeamMemberRecord,
   AdminSettings,
 } from '../types';
 import { INITIAL_PLANS, INITIAL_TASKS, INITIAL_SETTINGS } from '../mockData';
@@ -40,6 +41,7 @@ import {
   submitTaskForReview,
   fetchUserTransactions,
   fetchUserReferralCommissions,
+  fetchUserTeamMembers,
 } from '../services/userService';
 import { auth, rtdb, isFirebaseConfigured } from '../lib/firebase';
 
@@ -72,6 +74,7 @@ interface AppContextType {
   withdrawals: WithdrawalRequest[];
   transactions: WalletTransaction[];
   referralCommissions: ReferralCommission[];
+  teamMembers: TeamMemberRecord[];
   settings: AdminSettings;
   currentView: string;
   setCurrentView: (view: string) => void;
@@ -148,6 +151,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [referralCommissions, setReferralCommissions] = useState<ReferralCommission[]>([]);
+  const [teamMembers, setTeamMembers] = useState<TeamMemberRecord[]>([]);
   const [settings, setSettings] = useState<AdminSettings>(INITIAL_SETTINGS);
 
   const [currentView, setCurrentView] = useState<string>('home');
@@ -247,6 +251,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTaskSubmissions(remoteSubmissions);
         setTransactions(remoteTransactions);
         setReferralCommissions(remoteCommissions);
+        if (profile?.referralCode) {
+          const remoteTeam = await fetchUserTeamMembers(profile.referralCode);
+          setTeamMembers(remoteTeam);
+        } else {
+          setTeamMembers([]);
+        }
 
         setUser({
           id: uid,
@@ -280,6 +290,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTaskSubmissions([]);
         setTransactions([]);
         setReferralCommissions([]);
+        setTeamMembers([]);
         setUser({
           ...EMPTY_USER,
           id: uid,
@@ -312,6 +323,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTaskSubmissions([]);
         setTransactions([]);
         setReferralCommissions([]);
+        setTeamMembers([]);
         setCurrentView('home');
         setAuthLoading(false);
         return;
@@ -431,6 +443,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [user.id]);
 
+  // Real-time RTDB listener for My Team members joining with user's referral code
+  useEffect(() => {
+    const refCode = (user.referralCode || '').trim().toUpperCase();
+    if (!isFirebaseConfigured || !rtdb || !user.id || !refCode) return;
+
+    const toMs = (val: number | string | undefined): number => {
+      if (typeof val === 'number') return val;
+      if (typeof val === 'string') {
+        const parsed = Date.parse(val);
+        return Number.isNaN(parsed) ? 0 : parsed;
+      }
+      return 0;
+    };
+
+    const unsubTeam = onValue(
+      ref(rtdb, `referrals/${refCode}`),
+      (snap) => {
+        if (!snap.exists()) {
+          setTeamMembers([]);
+          return;
+        }
+        const raw = snap.val() as Record<string, TeamMemberRecord>;
+        const list = Object.entries(raw)
+          .map(([uidKey, item]) => ({
+            ...item,
+            uid: item.uid || uidKey,
+            referredBy: item.referredBy || refCode,
+            level: 1 as const,
+          }))
+          .sort((a, b) => toMs(b.joinedAt) - toMs(a.joinedAt));
+        setTeamMembers(list);
+      },
+      () => {
+        // Ignore transient permission errors before rules publish
+      }
+    );
+
+    return () => {
+      unsubTeam();
+    };
+  }, [user.id, user.referralCode]);
+
   const activateAdminSessionIfVerified = useCallback(async (): Promise<boolean> => {
     const uid = auth?.currentUser?.uid || user.id;
     const verified = uid ? await checkIsAdmin(uid) : false;
@@ -477,6 +531,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTaskSubmissions([]);
     setTransactions([]);
     setReferralCommissions([]);
+    setTeamMembers([]);
     setCurrentView('home');
     showNotification('Signed out successfully.', 'info');
   }, [showNotification]);
@@ -684,6 +739,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         withdrawals,
         transactions,
         referralCommissions,
+        teamMembers,
         settings,
         currentView,
         setCurrentView,

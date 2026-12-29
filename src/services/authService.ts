@@ -31,6 +31,15 @@ export function generateReferralCode(): string {
   return `AIPK${suffix}`;
 }
 
+/** Masks middle digits so referrers recognize invitees without exposing full phone numbers. */
+export function maskPhoneNumber(phone: string): string {
+  const cleaned = phone.trim();
+  if (cleaned.length <= 6) return cleaned;
+  const prefix = cleaned.slice(0, 4);
+  const suffix = cleaned.slice(-3);
+  return `${prefix}${'*'.repeat(Math.max(3, cleaned.length - 7))}${suffix}`.slice(0, 25);
+}
+
 function assertConfigured() {
   if (!isFirebaseConfigured || !auth || !rtdb) {
     throw new Error(
@@ -94,6 +103,23 @@ export async function registerUser(payload: RegisterPayload): Promise<UserProfil
   }
 
   await set(ref(fbDb, `users/${fbUser.uid}`), profileWritePayload);
+
+  // Record minimal team index under /referrals/{referredBy}/{uid} so referrer sees them in My Team.
+  // Non-blocking so registration still succeeds if updated rules have not been republished yet.
+  if (referredBy) {
+    try {
+      await set(ref(fbDb, `referrals/${referredBy}/${fbUser.uid}`), {
+        uid: fbUser.uid,
+        name,
+        referralCode,
+        referredBy,
+        phoneMasked: maskPhoneNumber(phone),
+        joinedAt: serverTimestamp(),
+      });
+    } catch {
+      // Can be backfilled by admin via Sync Team Index once rules are published
+    }
+  }
 
   const savedProfile = await fetchUserProfile(fbUser.uid);
   if (!savedProfile) {

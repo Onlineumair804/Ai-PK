@@ -8,7 +8,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
 export const Home: React.FC = () => {
-  const { user, purchases, plans, setCurrentView } = useApp();
+  const { user, purchases, teamMembers, setCurrentView } = useApp();
 
   const activePurchases = purchases.filter(p => p.status === 'active');
   const activePlanCount = activePurchases.length;
@@ -132,7 +132,7 @@ export const Home: React.FC = () => {
             {user.referralCode || 'PENDING'}
           </div>
           <div className="mt-1 text-xs text-[#071A33]/70 font-semibold">
-            3-Level Commission
+            {teamMembers.length} My Team member{teamMembers.length === 1 ? '' : 's'}
           </div>
         </div>
 
@@ -187,8 +187,8 @@ export const Home: React.FC = () => {
             <Users className="w-5 h-5" />
           </div>
           <div>
-            <span className="block font-bold text-sm text-[#071A33]">Invite Friends</span>
-            <span className="text-xs text-gray-500">Earn commission</span>
+            <span className="block font-bold text-sm text-[#071A33]">My Team &amp; Invite</span>
+            <span className="text-xs text-gray-500">{teamMembers.length} joined • Earn more</span>
           </div>
         </button>
       </div>

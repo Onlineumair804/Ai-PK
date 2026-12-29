@@ -8,7 +8,7 @@ import {
   serverTimestamp,
 } from 'firebase/database';
 import { auth, rtdb, isFirebaseConfigured } from '../lib/firebase';
-import { checkIsAdmin } from './authService';
+import { checkIsAdmin, maskPhoneNumber } from './authService';
 import {
   AdminAuditLog,
   AdminSettings,
@@ -783,6 +783,22 @@ export async function reviewDepositRequest(
       const visited = new Set<string>([deposit.userId]);
       let nextRefCode = (depositorProfile?.referredBy || '').trim().toUpperCase();
 
+      // Ensure depositor is indexed in their direct referrer's My Team list
+      if (depositorProfile && nextRefCode && depositorProfile.referralCode && depositorProfile.referralCode !== nextRefCode) {
+        const joinedAtMs =
+          typeof depositorProfile.createdAt === 'number' && depositorProfile.createdAt > 0
+            ? depositorProfile.createdAt
+            : Date.now();
+        updates[`referrals/${nextRefCode}/${deposit.userId}`] = {
+          uid: deposit.userId,
+          name: (depositorProfile.name || latest.userName || 'Member').trim().slice(0, 100),
+          referralCode: depositorProfile.referralCode.trim().toUpperCase(),
+          referredBy: nextRefCode,
+          phoneMasked: depositorProfile.phone ? maskPhoneNumber(depositorProfile.phone) : '',
+          joinedAt: Math.min(joinedAtMs, Date.now()),
+        };
+      }
+
       for (const { level, rate } of levelRates) {
         if (!nextRefCode) break;
         const referrer = byCode.get(nextRefCode);
@@ -1054,6 +1070,56 @@ export async function fetchReferralCommissionsForAdmin(): Promise<ReferralCommis
       ? (snap.val() as Record<string, Record<string, ReferralCommission>>)
       : null
   ).sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+}
+
+/**
+ * Backfills /referrals/{referredBy}/{uid} from existing /users profiles so
+ * users who joined before the My Team index was added immediately appear under their referrer.
+ */
+export async function syncAllReferralsIndexForAdmin(): Promise<{ syncedCount: number }> {
+  const { rtdb: db } = await requireVerifiedAdmin();
+  const usersSnap = await get(ref(db, 'users'));
+  if (!usersSnap.exists()) return { syncedCount: 0 };
+
+  const allUsers = usersSnap.val() as Record<string, UserProfileRecord>;
+  const updates: Record<string, unknown> = {};
+  const nowMs = Date.now();
+  let syncedCount = 0;
+
+  for (const [uidKey, profile] of Object.entries(allUsers)) {
+    if (!profile || typeof profile !== 'object') continue;
+    const uid = profile.uid || uidKey;
+    const referredBy = (profile.referredBy || '').trim().toUpperCase();
+    const referralCode = (profile.referralCode || '').trim().toUpperCase();
+    if (!referredBy || !referralCode || referredBy === referralCode) continue;
+
+    const joinedAtMs =
+      typeof profile.createdAt === 'number' && profile.createdAt > 0
+        ? Math.min(profile.createdAt, nowMs)
+        : nowMs;
+
+    updates[`referrals/${referredBy}/${uid}`] = {
+      uid,
+      name: (profile.name || 'Member').trim().slice(0, 100),
+      referralCode,
+      referredBy,
+      phoneMasked: profile.phone ? maskPhoneNumber(profile.phone) : '',
+      joinedAt: joinedAtMs,
+    };
+    syncedCount += 1;
+  }
+
+  if (syncedCount > 0) {
+    await update(ref(db), updates);
+    await writeAuditLog(
+      'SYNC_REFERRAL_TEAM_INDEX',
+      'referral_settings',
+      'referrals',
+      `Synced ${syncedCount} referred member(s) into /referrals for My Team.`
+    );
+  }
+
+  return { syncedCount };
 }
 
 export async function fetchSettingsFromRtdb(): Promise<AdminSettings | null> {

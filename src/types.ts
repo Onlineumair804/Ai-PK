@@ -193,6 +193,16 @@ export interface ReferralCommission {
   createdAt: string | number;
 }
 
+export interface TeamMemberRecord {
+  uid: string;
+  name: string;
+  referralCode: string;
+  referredBy: string;
+  phoneMasked?: string;
+  joinedAt: string | number;
+  level?: 1 | 2 | 3;
+}
+
 export interface AdminSettings {
   siteName?: string;
   logoUrl?: string;

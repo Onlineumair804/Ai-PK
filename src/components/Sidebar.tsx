@@ -16,7 +16,7 @@ export const Sidebar: React.FC = () => {
     { id: 'home', label: 'Dashboard Home', icon: Home },
     { id: 'plans', label: 'Buy Plans', icon: Package },
     { id: 'tasks', label: 'Earning Tasks', icon: CheckSquare },
-    { id: 'invite', label: 'Invite & Referrals', icon: Users },
+    { id: 'invite', label: 'My Team & Invite', icon: Users },
     { id: 'deposit', label: 'Deposit Funds', icon: ArrowDownCircle },
     { id: 'withdraw', label: 'Withdraw Funds', icon: ArrowUpCircle },
     { id: 'profile', label: 'My Profile', icon: User },

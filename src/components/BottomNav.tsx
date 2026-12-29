@@ -11,7 +11,7 @@ export const BottomNav: React.FC = () => {
     { id: 'home', label: 'Home', icon: Home },
     { id: 'plans', label: 'Buy Plans', icon: Package },
     { id: 'tasks', label: 'Tasks', icon: CheckSquare },
-    { id: 'invite', label: 'Invite', icon: Users },
+    { id: 'invite', label: 'My Team', icon: Users },
     { id: 'help', label: 'Help', icon: HelpCircle },
     { id: 'profile', label: 'Profile', icon: User },
   ];

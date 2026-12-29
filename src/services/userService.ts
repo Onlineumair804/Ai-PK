@@ -7,6 +7,7 @@ import {
   ReferralCommission,
   TaskItem,
   TaskSubmission,
+  TeamMemberRecord,
   UserPlanPurchase,
   WalletSummary,
   WalletTransaction,
@@ -532,6 +533,28 @@ export async function fetchUserReferralCommissions(
     return Object.entries(raw)
       .map(([id, item]) => ({ ...item, id: item.id || id, userId: item.userId || uid }))
       .sort((a, b) => toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchUserTeamMembers(
+  referralCode: string
+): Promise<TeamMemberRecord[]> {
+  const cleanCode = referralCode.trim().toUpperCase();
+  if (!rtdb || !cleanCode) return [];
+  try {
+    const snap = await get(ref(rtdb, `referrals/${cleanCode}`));
+    if (!snap.exists()) return [];
+    const raw = snap.val() as Record<string, TeamMemberRecord>;
+    return Object.entries(raw)
+      .map(([uidKey, item]) => ({
+        ...item,
+        uid: item.uid || uidKey,
+        referredBy: item.referredBy || cleanCode,
+        level: 1 as const,
+      }))
+      .sort((a, b) => toTimestampMs(b.joinedAt) - toTimestampMs(a.joinedAt));
   } catch {
     return [];
   }
