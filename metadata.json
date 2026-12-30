@@ -2,5 +2,7 @@
   "name": "AI.PK.DESIGN",
   "description": "Premium Online Earning and Digital Service Platform",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
