@@ -318,6 +318,37 @@ export async function submitWithdrawalRequest(input: {
       `Insufficient available balance (PKR ${input.availableBalance.toLocaleString()}).`
     );
   }
+
+  // Verify live wallet balance and reserve already-pending withdrawal amounts
+  const [liveWalletSnap, existingWithdrawalsSnap] = await Promise.all([
+    get(ref(db, `wallets/${currentUser.uid}`)),
+    get(ref(db, `withdrawals/${currentUser.uid}`)),
+  ]);
+  const liveWallet = liveWalletSnap.exists()
+    ? (liveWalletSnap.val() as Partial<WalletSummary>)
+    : {};
+  const liveBalance = typeof liveWallet.balance === 'number' ? liveWallet.balance : 0;
+
+  let pendingWithdrawalTotal = 0;
+  if (existingWithdrawalsSnap.exists()) {
+    const rawWithdrawals = existingWithdrawalsSnap.val() as Record<string, Partial<WithdrawalRequest>>;
+    for (const w of Object.values(rawWithdrawals)) {
+      if (w && w.status === 'pending' && typeof w.amount === 'number' && w.amount > 0) {
+        pendingWithdrawalTotal += w.amount;
+      }
+    }
+  }
+  const availableAfterPending = Number(
+    Math.max(0, liveBalance - pendingWithdrawalTotal).toFixed(2)
+  );
+  if (amount > availableAfterPending) {
+    throw new Error(
+      pendingWithdrawalTotal > 0
+        ? `Insufficient available balance. Balance is PKR ${liveBalance.toLocaleString()} with PKR ${pendingWithdrawalTotal.toLocaleString()} pending (available: PKR ${availableAfterPending.toLocaleString()}).`
+        : `Insufficient available balance (PKR ${liveBalance.toLocaleString()}).`
+    );
+  }
+
   if (accountName.length < 2 || accountName.length > 100) {
     throw new Error('Account holder name must be between 2 and 100 characters.');
   }

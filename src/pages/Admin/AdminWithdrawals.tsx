@@ -63,10 +63,12 @@ export const AdminWithdrawals: React.FC = () => {
     setBusyId(wit.id);
     setError(null);
     try {
-      await reviewWithdrawalRequest(wit, decision, reason);
+      const result = await reviewWithdrawalRequest(wit, decision, reason);
       showNotification(
         decision === 'approved'
-          ? `Withdrawal for ${wit.accountNumber} approved. Mark Paid once manual transfer completes.`
+          ? result.deductedAmount > 0
+            ? `Withdrawal approved! PKR ${result.deductedAmount.toLocaleString()} deducted from ${wit.userName || 'user'}'s wallet${result.newBalance !== null ? ` (new balance: PKR ${result.newBalance.toLocaleString()})` : ''}.`
+            : `Withdrawal for ${wit.accountNumber} approved. Mark Paid once manual transfer completes.`
           : `Withdrawal for ${wit.accountNumber} marked rejected.`,
         decision === 'approved' ? 'success' : 'info'
       );
@@ -86,9 +88,11 @@ export const AdminWithdrawals: React.FC = () => {
     setBusyId(markingPaid.id);
     setError(null);
     try {
-      await markWithdrawalPaid(markingPaid, payoutRef);
+      const result = await markWithdrawalPaid(markingPaid, payoutRef);
       showNotification(
-        `Withdrawal for ${markingPaid.accountNumber} marked paid and locked.`,
+        result.deductedAmount > 0
+          ? `Withdrawal marked paid! PKR ${result.deductedAmount.toLocaleString()} deducted from wallet${result.newBalance !== null ? ` (new balance: PKR ${result.newBalance.toLocaleString()})` : ''}.`
+          : `Withdrawal for ${markingPaid.accountNumber} marked paid and locked.`,
         'success'
       );
       setMarkingPaid(null);
@@ -172,11 +176,11 @@ export const AdminWithdrawals: React.FC = () => {
         </div>
       </div>
 
-      {/* Honest Server-Side Wallet Notice */}
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-xs text-amber-900 flex items-start gap-2.5">
-        <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+      {/* Atomic Wallet Debit Notice */}
+      <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-xs text-emerald-900 flex items-start gap-2.5">
+        <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
         <span>
-          <strong>Server-Side Ledger Protection:</strong> Status transitions lock records against duplicate payouts. Debiting user wallets once and refunding rejected withdrawals once requires a trusted server-side verifier because <code>/wallets</code> and <code>/transactions</code> are locked against client writes.
+          <strong>Automatic Balance Deduction:</strong> Approving a withdrawal atomically deducts the exact PKR amount from the user&apos;s wallet balance, updates <code>totalWithdrawn</code>, and logs a debit entry in <code>/transactions</code>. Duplicate deductions are blocked automatically (including when marking paid).
         </span>
       </div>
 

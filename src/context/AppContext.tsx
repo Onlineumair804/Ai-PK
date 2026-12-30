@@ -399,6 +399,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
+    const unsubWithdrawals = onValue(
+      ref(rtdb, `withdrawals/${uid}`),
+      (snap) => {
+        if (!snap.exists()) {
+          setWithdrawals([]);
+          return;
+        }
+        const raw = snap.val() as Record<string, WithdrawalRequest>;
+        const list = Object.entries(raw)
+          .map(([id, item]) => ({ ...item, id: item.id || id, userId: item.userId || uid }))
+          .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+        setWithdrawals(list);
+      },
+      () => {
+        // Ignore transient permission errors
+      }
+    );
+
     const unsubTx = onValue(
       ref(rtdb, `transactions/${uid}`),
       (snap) => {
@@ -438,6 +456,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       unsubWallet();
       unsubDeposits();
+      unsubWithdrawals();
       unsubTx();
       unsubCommissions();
     };

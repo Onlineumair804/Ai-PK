@@ -35,6 +35,9 @@ export const Withdraw: React.FC = () => {
   const minWithdrawal = settings.minWithdrawal ?? 0;
   const maxWithdrawal = settings.maxWithdrawal ?? 0;
   const feePercent = settings.withdrawalFeePercent ?? 0;
+  const pendingWithdrawalTotal = withdrawals
+    .filter((w) => w.status === 'pending')
+    .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
   const numericAmount = parseFloat(amount) || 0;
   const feeAmount = Number(((numericAmount * Math.max(0, feePercent)) / 100).toFixed(2));
   const netPayout = Number(Math.max(0, numericAmount - feeAmount).toFixed(2));
@@ -82,6 +85,11 @@ export const Withdraw: React.FC = () => {
           <span className="text-lg font-black text-[#D4AF37]">
             PKR {user.balance.toLocaleString()}
           </span>
+          {pendingWithdrawalTotal > 0 && (
+            <span className="block text-[11px] text-amber-300">
+              Pending Withdraw: PKR {pendingWithdrawalTotal.toLocaleString()}
+            </span>
+          )}
           {user.pendingBalance > 0 && (
             <span className="block text-[11px] text-amber-300">
               Pending: PKR {user.pendingBalance.toLocaleString()}

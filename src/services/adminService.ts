@@ -1042,7 +1042,7 @@ export async function reviewWithdrawalRequest(
   withdrawal: WithdrawalRequest,
   decision: 'approved' | 'rejected',
   rejectReason = ''
-): Promise<void> {
+): Promise<{ deductedAmount: number; newBalance: number | null }> {
   const { currentUser, rtdb: db } = await requireVerifiedAdmin();
   const witRef = ref(db, `withdrawals/${withdrawal.userId}/${withdrawal.id}`);
   const snap = await get(witRef);
@@ -1056,28 +1056,126 @@ export async function reviewWithdrawalRequest(
     );
   }
 
-  const updates: Record<string, unknown> = {
-    status: decision,
-    reviewedAt: serverTimestamp(),
-    reviewedBy: currentUser.uid,
-  };
-  if (decision === 'rejected' && rejectReason.trim()) {
-    updates.rejectReason = rejectReason.trim().slice(0, 240);
-  }
-  await update(witRef, updates);
+  let deductedAmount = 0;
+  let newBalance: number | null = null;
 
-  await writeAuditLog(
-    decision === 'approved' ? 'APPROVE_WITHDRAWAL' : 'REJECT_WITHDRAWAL',
-    'withdrawal',
-    withdrawal.id,
-    `Marked withdrawal of PKR ${latest.amount} (${latest.method} ${latest.accountNumber}, user ${withdrawal.userId}) as ${decision}.`
-  );
+  if (decision === 'approved') {
+    const amount = Number(latest.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('Withdrawal has an invalid amount.');
+    }
+
+    const [walletSnap, txSnap] = await Promise.all([
+      get(ref(db, `wallets/${withdrawal.userId}`)),
+      get(ref(db, `transactions/${withdrawal.userId}`)),
+    ]);
+
+    const existingTxs = txSnap.exists()
+      ? (Object.values(txSnap.val() as Record<string, WalletTransaction>) || [])
+      : [];
+    const alreadyDebited = existingTxs.some(
+      (tx) =>
+        tx &&
+        tx.type === 'withdrawal' &&
+        tx.direction === 'debit' &&
+        tx.referenceId === withdrawal.id
+    );
+
+    const existingWallet = walletSnap.exists()
+      ? (walletSnap.val() as Partial<WalletSummary>)
+      : {};
+    const oldBalance = typeof existingWallet.balance === 'number' ? existingWallet.balance : 0;
+    const oldPending =
+      typeof existingWallet.pendingBalance === 'number' ? existingWallet.pendingBalance : 0;
+    const oldEarnings =
+      typeof existingWallet.totalEarnings === 'number' ? existingWallet.totalEarnings : 0;
+    const oldDeposits =
+      typeof existingWallet.totalDeposits === 'number' ? existingWallet.totalDeposits : 0;
+    const oldWithdrawn =
+      typeof existingWallet.totalWithdrawn === 'number' ? existingWallet.totalWithdrawn : 0;
+
+    const updates: Record<string, unknown> = {
+      [`withdrawals/${withdrawal.userId}/${withdrawal.id}/status`]: 'approved',
+      [`withdrawals/${withdrawal.userId}/${withdrawal.id}/reviewedAt`]: serverTimestamp(),
+      [`withdrawals/${withdrawal.userId}/${withdrawal.id}/reviewedBy`]: currentUser.uid,
+    };
+
+    if (!alreadyDebited) {
+      if (oldBalance < amount) {
+        throw new Error(
+          `Insufficient wallet balance for this withdrawal. User balance is PKR ${oldBalance.toLocaleString()}, requested PKR ${amount.toLocaleString()}.`
+        );
+      }
+      const nextBalance = Number((oldBalance - amount).toFixed(2));
+      const nextWithdrawn = Number((oldWithdrawn + amount).toFixed(2));
+      const txRef = push(ref(db, `transactions/${withdrawal.userId}`));
+      const txId = txRef.key!;
+      const netDisplay =
+        typeof latest.netAmount === 'number' ? latest.netAmount : amount;
+
+      updates[`wallets/${withdrawal.userId}`] = {
+        balance: nextBalance,
+        pendingBalance: oldPending,
+        totalEarnings: oldEarnings,
+        totalDeposits: oldDeposits,
+        totalWithdrawn: nextWithdrawn,
+        updatedAt: serverTimestamp(),
+      };
+      updates[`transactions/${withdrawal.userId}/${txId}`] = {
+        id: txId,
+        userId: withdrawal.userId,
+        userName: (latest.userName || withdrawal.userName || 'AI PK EARN User').slice(0, 100),
+        type: 'withdrawal',
+        direction: 'debit',
+        amount,
+        description: `Approved ${latest.method} withdrawal to ${latest.accountNumber} (Net: PKR ${netDisplay.toLocaleString()})`.slice(
+          0,
+          240
+        ),
+        referenceId: withdrawal.id,
+        status: 'completed',
+        createdAt: serverTimestamp(),
+      };
+
+      deductedAmount = amount;
+      newBalance = nextBalance;
+    } else {
+      newBalance = oldBalance;
+    }
+
+    await update(ref(db), updates);
+  } else {
+    const updates: Record<string, unknown> = {
+      status: 'rejected',
+      reviewedAt: serverTimestamp(),
+      reviewedBy: currentUser.uid,
+    };
+    if (rejectReason.trim()) {
+      updates.rejectReason = rejectReason.trim().slice(0, 240);
+    }
+    await update(witRef, updates);
+  }
+
+  try {
+    await writeAuditLog(
+      decision === 'approved' ? 'APPROVE_WITHDRAWAL' : 'REJECT_WITHDRAWAL',
+      'withdrawal',
+      withdrawal.id,
+      decision === 'approved'
+        ? `Approved withdrawal of PKR ${latest.amount} (${latest.method} ${latest.accountNumber}, user ${withdrawal.userId}).${deductedAmount > 0 ? ` Deducted PKR ${deductedAmount} from wallet (new balance: PKR ${newBalance ?? 0}).` : ''}`
+        : `Rejected withdrawal of PKR ${latest.amount} (${latest.method} ${latest.accountNumber}, user ${withdrawal.userId}).`
+    );
+  } catch {
+    // Non-blocking audit log error
+  }
+
+  return { deductedAmount, newBalance };
 }
 
 export async function markWithdrawalPaid(
   withdrawal: WithdrawalRequest,
   payoutReference = ''
-): Promise<void> {
+): Promise<{ deductedAmount: number; newBalance: number | null }> {
   const { currentUser, rtdb: db } = await requireVerifiedAdmin();
   const witRef = ref(db, `withdrawals/${withdrawal.userId}/${withdrawal.id}`);
   const snap = await get(witRef);
@@ -1092,22 +1190,104 @@ export async function markWithdrawalPaid(
   }
 
   const trimmedRef = payoutReference.trim().slice(0, 80);
+  const amount = Number(latest.amount);
+  let deductedAmount = 0;
+  let newBalance: number | null = null;
+
   const updates: Record<string, unknown> = {
-    status: 'paid',
-    paidAt: serverTimestamp(),
-    paidBy: currentUser.uid,
+    [`withdrawals/${withdrawal.userId}/${withdrawal.id}/status`]: 'paid',
+    [`withdrawals/${withdrawal.userId}/${withdrawal.id}/paidAt`]: serverTimestamp(),
+    [`withdrawals/${withdrawal.userId}/${withdrawal.id}/paidBy`]: currentUser.uid,
   };
   if (trimmedRef) {
-    updates.payoutReference = trimmedRef;
+    updates[`withdrawals/${withdrawal.userId}/${withdrawal.id}/payoutReference`] = trimmedRef;
   }
-  await update(witRef, updates);
 
-  await writeAuditLog(
-    'MARK_WITHDRAWAL_PAID',
-    'withdrawal',
-    withdrawal.id,
-    `Marked withdrawal of PKR ${latest.amount} (${latest.method} ${latest.accountNumber}, user ${withdrawal.userId}) as paid.${trimmedRef ? ` Ref: ${trimmedRef}` : ''}`
+  // Handle legacy approved withdrawals created before balance deduction was added on approve.
+  // Skips debit if already debited when approved (prevents double-deduction).
+  const [walletSnap, txSnap] = await Promise.all([
+    get(ref(db, `wallets/${withdrawal.userId}`)),
+    get(ref(db, `transactions/${withdrawal.userId}`)),
+  ]);
+  const existingTxs = txSnap.exists()
+    ? (Object.values(txSnap.val() as Record<string, WalletTransaction>) || [])
+    : [];
+  const alreadyDebited = existingTxs.some(
+    (tx) =>
+      tx &&
+      tx.type === 'withdrawal' &&
+      tx.direction === 'debit' &&
+      tx.referenceId === withdrawal.id
   );
+
+  if (!alreadyDebited && Number.isFinite(amount) && amount > 0) {
+    const existingWallet = walletSnap.exists()
+      ? (walletSnap.val() as Partial<WalletSummary>)
+      : {};
+    const oldBalance = typeof existingWallet.balance === 'number' ? existingWallet.balance : 0;
+    const oldPending =
+      typeof existingWallet.pendingBalance === 'number' ? existingWallet.pendingBalance : 0;
+    const oldEarnings =
+      typeof existingWallet.totalEarnings === 'number' ? existingWallet.totalEarnings : 0;
+    const oldDeposits =
+      typeof existingWallet.totalDeposits === 'number' ? existingWallet.totalDeposits : 0;
+    const oldWithdrawn =
+      typeof existingWallet.totalWithdrawn === 'number' ? existingWallet.totalWithdrawn : 0;
+
+    if (oldBalance < amount) {
+      throw new Error(
+        `Insufficient wallet balance to finalize this withdrawal. User balance is PKR ${oldBalance.toLocaleString()}, withdrawal is PKR ${amount.toLocaleString()}.`
+      );
+    }
+
+    const nextBalance = Number((oldBalance - amount).toFixed(2));
+    const nextWithdrawn = Number((oldWithdrawn + amount).toFixed(2));
+    const txRef = push(ref(db, `transactions/${withdrawal.userId}`));
+    const txId = txRef.key!;
+    const netDisplay = typeof latest.netAmount === 'number' ? latest.netAmount : amount;
+
+    updates[`wallets/${withdrawal.userId}`] = {
+      balance: nextBalance,
+      pendingBalance: oldPending,
+      totalEarnings: oldEarnings,
+      totalDeposits: oldDeposits,
+      totalWithdrawn: nextWithdrawn,
+      updatedAt: serverTimestamp(),
+    };
+    updates[`transactions/${withdrawal.userId}/${txId}`] = {
+      id: txId,
+      userId: withdrawal.userId,
+      userName: (latest.userName || withdrawal.userName || 'AI PK EARN User').slice(0, 100),
+      type: 'withdrawal',
+      direction: 'debit',
+      amount,
+      description: `Paid ${latest.method} withdrawal to ${latest.accountNumber} (Net: PKR ${netDisplay.toLocaleString()})${trimmedRef ? ` • Ref: ${trimmedRef}` : ''}`.slice(
+        0,
+        240
+      ),
+      referenceId: withdrawal.id,
+      status: 'completed',
+      createdAt: serverTimestamp(),
+    };
+
+    deductedAmount = amount;
+    newBalance = nextBalance;
+  }
+
+  await update(ref(db), updates);
+
+  try {
+    await writeAuditLog(
+      'MARK_WITHDRAWAL_PAID',
+      'withdrawal',
+      withdrawal.id,
+      `Marked withdrawal of PKR ${latest.amount} (${latest.method} ${latest.accountNumber}, user ${withdrawal.userId}) as paid.${trimmedRef ? ` Ref: ${trimmedRef}` : ''}${deductedAmount > 0 ? ` Deducted PKR ${deductedAmount} (new balance: PKR ${newBalance ?? 0}).` : ''}`
+    );
+  } catch {
+    // Non-blocking audit log error
+  }
+
+  return { deductedAmount, newBalance };
 }
 
 // ============================================================
