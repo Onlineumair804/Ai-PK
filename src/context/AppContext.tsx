@@ -72,6 +72,8 @@ interface AppContextType {
   taskSubmissions: TaskSubmission[];
   deposits: DepositRequest[];
   withdrawals: WithdrawalRequest[];
+  pendingWithdrawalTotal: number;
+  spendableBalance: number;
   transactions: WalletTransaction[];
   referralCommissions: ReferralCommission[];
   teamMembers: TeamMemberRecord[];
@@ -161,6 +163,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     type: 'success' | 'error' | 'info';
   } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const pendingWithdrawalTotal = Number(
+    withdrawals
+      .filter((w) => w.status === 'pending')
+      .reduce((sum, w) => sum + (Number(w.amount) || 0), 0)
+      .toFixed(2)
+  );
+  const spendableBalance = Number(
+    Math.max(0, user.balance - pendingWithdrawalTotal).toFixed(2)
+  );
 
   const showNotification = useCallback(
     (message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -389,9 +401,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
         const raw = snap.val() as Record<string, DepositRequest>;
-        const list = Object.entries(raw)
-          .map(([id, item]) => ({ ...item, id: item.id || id, userId: item.userId || uid }))
-          .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+        const byId = new Map<string, DepositRequest>();
+        for (const [key, item] of Object.entries(raw)) {
+          if (!item) continue;
+          const resolvedId = item.id || key;
+          byId.set(resolvedId, { ...item, id: resolvedId, userId: item.userId || uid });
+        }
+        const list = Array.from(byId.values()).sort(
+          (a, b) => toMs(b.createdAt) - toMs(a.createdAt)
+        );
         setDeposits(list);
       },
       () => {
@@ -407,9 +425,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
         const raw = snap.val() as Record<string, WithdrawalRequest>;
-        const list = Object.entries(raw)
-          .map(([id, item]) => ({ ...item, id: item.id || id, userId: item.userId || uid }))
-          .sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+        const byId = new Map<string, WithdrawalRequest>();
+        for (const [key, item] of Object.entries(raw)) {
+          if (!item) continue;
+          const resolvedId = item.id || key;
+          byId.set(resolvedId, { ...item, id: resolvedId, userId: item.userId || uid });
+        }
+        const list = Array.from(byId.values()).sort(
+          (a, b) => toMs(b.createdAt) - toMs(a.createdAt)
+        );
         setWithdrawals(list);
       },
       () => {
@@ -579,15 +603,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!plan) {
         throw new Error('Selected plan could not be found.');
       }
-      if (user.balance < plan.price) {
-        const shortfall = Number((plan.price - user.balance).toFixed(2));
+      if (spendableBalance < plan.price) {
+        const shortfall = Number((plan.price - spendableBalance).toFixed(2));
         throw new Error(
-          `No Balance / Insufficient Balance. Plan "${plan.name}" requires PKR ${plan.price.toLocaleString()}, your balance is PKR ${user.balance.toLocaleString()}. Please deposit PKR ${shortfall.toLocaleString()} more.`
+          pendingWithdrawalTotal > 0
+            ? `Insufficient available balance. PKR ${pendingWithdrawalTotal.toLocaleString()} is reserved for pending withdrawal(s). Available: PKR ${spendableBalance.toLocaleString()}. Please deposit PKR ${shortfall.toLocaleString()} more.`
+            : `No Balance / Insufficient Balance. Plan "${plan.name}" requires PKR ${plan.price.toLocaleString()}, your balance is PKR ${spendableBalance.toLocaleString()}. Please deposit PKR ${shortfall.toLocaleString()} more.`
         );
       }
       const { purchase, wallet, transaction } = await purchasePlanWithBalance(plan, user.name);
-      setPurchases((prev) => [purchase, ...prev]);
-      setTransactions((prev) => [transaction, ...prev]);
+      setPurchases((prev) =>
+        prev.some((p) => p.id === purchase.id) ? prev : [purchase, ...prev]
+      );
+      setTransactions((prev) =>
+        prev.some((t) => t.id === transaction.id) ? prev : [transaction, ...prev]
+      );
       setUser((prev) => ({
         ...prev,
         balance: wallet.balance,
@@ -602,7 +632,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return purchase;
     },
-    [plans, showNotification, user.balance, user.name]
+    [pendingWithdrawalTotal, plans, showNotification, spendableBalance, user.name]
   );
 
   const submitTask = useCallback(
@@ -646,7 +676,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         minDeposit: settings.minDeposit ?? 0,
         maxDeposit: settings.maxDeposit ?? 0,
       });
-      setDeposits((prev) => [created, ...prev]);
+      setDeposits((prev) =>
+        prev.some((d) => d.id === created.id) ? prev : [created, ...prev]
+      );
       showNotification(
         `Deposit request of PKR ${amount.toLocaleString()} (TID: ${created.transactionId}) submitted for admin verification.`,
         'success'
@@ -672,11 +704,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         feePercent: settings.withdrawalFeePercent ?? 0,
         minWithdrawal: settings.minWithdrawal ?? 0,
         maxWithdrawal: settings.maxWithdrawal ?? 0,
-        availableBalance: user.balance,
+        availableBalance: spendableBalance,
       });
-      setWithdrawals((prev) => [created, ...prev]);
+      setWithdrawals((prev) =>
+        prev.some((w) => w.id === created.id) ? prev : [created, ...prev]
+      );
       showNotification(
-        `Withdrawal request of PKR ${amount.toLocaleString()} submitted. Payout & wallet debit require verified server processing.`,
+        `Withdrawal of PKR ${amount.toLocaleString()} submitted and held from your available balance (pending admin approval).`,
         'success'
       );
       return created;
@@ -686,7 +720,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       settings.minWithdrawal,
       settings.withdrawalFeePercent,
       showNotification,
-      user.balance,
+      spendableBalance,
       user.name,
     ]
   );
@@ -756,6 +790,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         taskSubmissions,
         deposits,
         withdrawals,
+        pendingWithdrawalTotal,
+        spendableBalance,
         transactions,
         referralCommissions,
         teamMembers,

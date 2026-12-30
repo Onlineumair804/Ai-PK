@@ -17,6 +17,8 @@ import { PWAInstallButton } from '../components/PWAInstallButton';
 export const Profile: React.FC = () => {
   const {
     user,
+    spendableBalance,
+    pendingWithdrawalTotal,
     transactions,
     referralCommissions,
     setCurrentView,
@@ -148,8 +150,13 @@ export const Profile: React.FC = () => {
         <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
           <span className="text-xs font-bold text-gray-500 uppercase">Available Balance</span>
           <div className="text-xl sm:text-2xl font-black text-[#071A33] mt-1">
-            PKR {user.balance.toLocaleString()}
+            PKR {spendableBalance.toLocaleString()}
           </div>
+          {pendingWithdrawalTotal > 0 && (
+            <span className="block text-[11px] text-amber-600 font-semibold mt-0.5">
+              Pending Withdraw: -PKR {pendingWithdrawalTotal.toLocaleString()}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => setCurrentView('deposit')}

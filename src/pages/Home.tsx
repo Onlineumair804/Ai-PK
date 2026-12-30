@@ -8,7 +8,14 @@ import { BrandLogo } from '../components/BrandLogo';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 
 export const Home: React.FC = () => {
-  const { user, purchases, teamMembers, setCurrentView } = useApp();
+  const {
+    user,
+    spendableBalance,
+    pendingWithdrawalTotal,
+    purchases,
+    teamMembers,
+    setCurrentView,
+  } = useApp();
 
   const activePurchases = purchases.filter(p => p.status === 'active');
   const activePlanCount = activePurchases.length;
@@ -70,15 +77,19 @@ export const Home: React.FC = () => {
             </div>
           </div>
           <div className="text-xl sm:text-2xl font-black text-[#071A33]">
-            PKR {user.balance.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+            PKR {spendableBalance.toLocaleString(undefined, { maximumFractionDigits: 2 })}
           </div>
-          <div className="mt-1 text-xs text-emerald-600 font-semibold flex items-center justify-between gap-2">
+          <div className="mt-1 text-xs text-emerald-600 font-semibold flex flex-wrap items-center justify-between gap-1">
             <span>Add Funds</span>
-            {user.pendingBalance > 0 && (
+            {pendingWithdrawalTotal > 0 ? (
+              <span className="text-amber-600">
+                Pending Withdraw: PKR {pendingWithdrawalTotal.toLocaleString()}
+              </span>
+            ) : user.pendingBalance > 0 ? (
               <span className="text-amber-600">
                 Pending: PKR {user.pendingBalance.toLocaleString()}
               </span>
-            )}
+            ) : null}
           </div>
         </div>
 

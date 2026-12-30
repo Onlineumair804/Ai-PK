@@ -12,13 +12,23 @@ import {
 import { getAuthErrorMessage } from '../services/authService';
 
 export const Withdraw: React.FC = () => {
-  const { user, settings, withdrawals, requestWithdrawal, showNotification, logout } = useApp();
+  const {
+    user,
+    settings,
+    withdrawals,
+    pendingWithdrawalTotal,
+    spendableBalance,
+    requestWithdrawal,
+    showNotification,
+    logout,
+  } = useApp();
   const [method, setMethod] = useState<'JazzCash' | 'Easypaisa'>('JazzCash');
   const [accountName, setAccountName] = useState<string>(user.name);
   const [accountNumber, setAccountNumber] = useState<string>(user.phone);
   const [amount, setAmount] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
   const prefilledRef = useRef({ name: Boolean(user.name), phone: Boolean(user.phone) });
 
   useEffect(() => {
@@ -35,15 +45,14 @@ export const Withdraw: React.FC = () => {
   const minWithdrawal = settings.minWithdrawal ?? 0;
   const maxWithdrawal = settings.maxWithdrawal ?? 0;
   const feePercent = settings.withdrawalFeePercent ?? 0;
-  const pendingWithdrawalTotal = withdrawals
-    .filter((w) => w.status === 'pending')
-    .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
   const numericAmount = parseFloat(amount) || 0;
   const feeAmount = Number(((numericAmount * Math.max(0, feePercent)) / 100).toFixed(2));
   const netPayout = Number(Math.max(0, numericAmount - feeAmount).toFixed(2));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setError(null);
     setSubmitting(true);
     try {
@@ -59,6 +68,7 @@ export const Withdraw: React.FC = () => {
       setError(msg);
       showNotification(msg, 'error');
     } finally {
+      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
@@ -83,12 +93,17 @@ export const Withdraw: React.FC = () => {
         <div className="bg-white/10 px-4 py-3 rounded-2xl border border-[#D4AF37]/40 text-right">
           <span className="block text-xs text-gray-300">Available Balance</span>
           <span className="text-lg font-black text-[#D4AF37]">
-            PKR {user.balance.toLocaleString()}
+            PKR {spendableBalance.toLocaleString()}
           </span>
           {pendingWithdrawalTotal > 0 && (
-            <span className="block text-[11px] text-amber-300">
-              Pending Withdraw: PKR {pendingWithdrawalTotal.toLocaleString()}
-            </span>
+            <>
+              <span className="block text-[11px] text-amber-300">
+                Pending Withdraw: -PKR {pendingWithdrawalTotal.toLocaleString()}
+              </span>
+              <span className="block text-[10px] text-gray-300">
+                Wallet Total: PKR {user.balance.toLocaleString()}
+              </span>
+            </>
           )}
           {user.pendingBalance > 0 && (
             <span className="block text-[11px] text-amber-300">
@@ -236,71 +251,139 @@ export const Withdraw: React.FC = () => {
               No withdrawal requests submitted yet.
             </p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="bg-gray-50 text-gray-500 border-b border-gray-100">
-                    <th className="p-3 font-bold">Method</th>
-                    <th className="p-3 font-bold">Account</th>
-                    <th className="p-3 font-bold">Amount</th>
-                    <th className="p-3 font-bold">Date</th>
-                    <th className="p-3 font-bold text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {withdrawals.map((wit) => (
-                    <tr key={wit.id} className="hover:bg-gray-50/50">
-                      <td className="p-3 font-bold text-[#071A33]">{wit.method}</td>
-                      <td className="p-3 text-gray-600 font-mono text-xs">
-                        {wit.accountNumber}
-                        {wit.payoutReference && (
-                          <span className="block text-[11px] text-emerald-700">
-                            Ref: {wit.payoutReference}
-                          </span>
-                        )}
-                      </td>
-                      <td className="p-3">
-                        <span className="font-black text-emerald-600 block">
+            <>
+              {/* Mobile Card View */}
+              <div className="md:hidden space-y-3">
+                {withdrawals.map((wit) => (
+                  <div
+                    key={wit.id}
+                    className="rounded-2xl border border-gray-100 bg-gray-50/70 p-4 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-black text-[#071A33] text-sm block">
+                          {wit.method}
+                        </span>
+                        <span className="text-xs text-gray-600 font-mono block">
+                          {wit.accountNumber}
+                        </span>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold flex-shrink-0 ${
+                          wit.status === 'paid'
+                            ? 'bg-[#071A33] text-[#D4AF37]'
+                            : wit.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : wit.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {wit.status === 'paid' && <BadgeCheck className="w-3 h-3" />}
+                        {wit.status === 'approved' && <CheckCircle2 className="w-3 h-3" />}
+                        {wit.status === 'pending' && <Clock className="w-3 h-3" />}
+                        {wit.status === 'rejected' && <XCircle className="w-3 h-3" />}
+                        <span className="capitalize">{wit.status}</span>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-gray-200/70">
+                      <div>
+                        <span className="font-black text-emerald-700 text-sm block">
                           PKR {Number(wit.amount).toLocaleString()}
                         </span>
                         {typeof wit.netAmount === 'number' && wit.netAmount !== wit.amount && (
-                          <span className="text-[11px] text-gray-400">
+                          <span className="text-[11px] text-gray-500">
                             Net: PKR {wit.netAmount.toLocaleString()}
                           </span>
                         )}
-                      </td>
-                      <td className="p-3 text-gray-500">
+                      </div>
+                      <span className="text-[11px] text-gray-500">
                         {wit.createdAt ? new Date(wit.createdAt).toLocaleDateString() : '—'}
-                      </td>
-                      <td className="p-3 text-right">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                            wit.status === 'paid'
-                              ? 'bg-[#071A33] text-[#D4AF37]'
-                              : wit.status === 'approved'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : wit.status === 'rejected'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {wit.status === 'paid' && <BadgeCheck className="w-3 h-3" />}
-                          {wit.status === 'approved' && <CheckCircle2 className="w-3 h-3" />}
-                          {wit.status === 'pending' && <Clock className="w-3 h-3" />}
-                          {wit.status === 'rejected' && <XCircle className="w-3 h-3" />}
-                          <span className="capitalize">{wit.status}</span>
-                        </span>
-                        {wit.rejectReason && (
-                          <span className="block text-[11px] text-rose-600 mt-1">
-                            {wit.rejectReason}
-                          </span>
-                        )}
-                      </td>
+                      </span>
+                    </div>
+
+                    {wit.payoutReference && (
+                      <span className="block text-[11px] text-emerald-700 font-mono">
+                        Ref: {wit.payoutReference}
+                      </span>
+                    )}
+                    {wit.rejectReason && (
+                      <span className="block text-[11px] text-rose-600">
+                        Reason: {wit.rejectReason}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-gray-50 text-gray-500 border-b border-gray-100">
+                      <th className="p-3 font-bold">Method</th>
+                      <th className="p-3 font-bold">Account</th>
+                      <th className="p-3 font-bold">Amount</th>
+                      <th className="p-3 font-bold">Date</th>
+                      <th className="p-3 font-bold text-right">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {withdrawals.map((wit) => (
+                      <tr key={wit.id} className="hover:bg-gray-50/50">
+                        <td className="p-3 font-bold text-[#071A33]">{wit.method}</td>
+                        <td className="p-3 text-gray-600 font-mono text-xs">
+                          {wit.accountNumber}
+                          {wit.payoutReference && (
+                            <span className="block text-[11px] text-emerald-700">
+                              Ref: {wit.payoutReference}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3">
+                          <span className="font-black text-emerald-600 block">
+                            PKR {Number(wit.amount).toLocaleString()}
+                          </span>
+                          {typeof wit.netAmount === 'number' && wit.netAmount !== wit.amount && (
+                            <span className="text-[11px] text-gray-400">
+                              Net: PKR {wit.netAmount.toLocaleString()}
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3 text-gray-500">
+                          {wit.createdAt ? new Date(wit.createdAt).toLocaleDateString() : '—'}
+                        </td>
+                        <td className="p-3 text-right">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                              wit.status === 'paid'
+                                ? 'bg-[#071A33] text-[#D4AF37]'
+                                : wit.status === 'approved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : wit.status === 'rejected'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {wit.status === 'paid' && <BadgeCheck className="w-3 h-3" />}
+                            {wit.status === 'approved' && <CheckCircle2 className="w-3 h-3" />}
+                            {wit.status === 'pending' && <Clock className="w-3 h-3" />}
+                            {wit.status === 'rejected' && <XCircle className="w-3 h-3" />}
+                            <span className="capitalize">{wit.status}</span>
+                          </span>
+                          {wit.rejectReason && (
+                            <span className="block text-[11px] text-rose-600 mt-1">
+                              {wit.rejectReason}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </div>
       </div>

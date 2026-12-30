@@ -124,8 +124,11 @@ export async function purchasePlanWithBalance(
   const price = Number(livePlan.price);
   const durationDays = Number(livePlan.durationDays || 30);
 
-  // Check real wallet balance from RTDB
-  const walletSnap = await get(ref(db, `wallets/${currentUser.uid}`));
+  // Check real wallet balance and pending withdrawal reservations from RTDB
+  const [walletSnap, withdrawalsSnap] = await Promise.all([
+    get(ref(db, `wallets/${currentUser.uid}`)),
+    get(ref(db, `withdrawals/${currentUser.uid}`)),
+  ]);
   const existingWallet = walletSnap.exists()
     ? (walletSnap.val() as Partial<WalletSummary>)
     : {};
@@ -139,10 +142,25 @@ export async function purchasePlanWithBalance(
   const oldWithdrawn =
     typeof existingWallet.totalWithdrawn === 'number' ? existingWallet.totalWithdrawn : 0;
 
-  if (oldBalance < price) {
-    const needed = Number((price - oldBalance).toFixed(2));
+  let pendingWithdrawalTotal = 0;
+  if (withdrawalsSnap.exists()) {
+    const rawWithdrawals = withdrawalsSnap.val() as Record<string, Partial<WithdrawalRequest>>;
+    for (const w of Object.values(rawWithdrawals)) {
+      if (w && w.status === 'pending' && typeof w.amount === 'number' && w.amount > 0) {
+        pendingWithdrawalTotal += w.amount;
+      }
+    }
+  }
+  const availableAfterPending = Number(
+    Math.max(0, oldBalance - pendingWithdrawalTotal).toFixed(2)
+  );
+
+  if (availableAfterPending < price) {
+    const needed = Number((price - availableAfterPending).toFixed(2));
     throw new Error(
-      `No sufficient balance. Plan "${livePlan.name}" costs PKR ${price.toLocaleString()}, your balance is PKR ${oldBalance.toLocaleString()}. Please deposit PKR ${needed.toLocaleString()} more.`
+      pendingWithdrawalTotal > 0
+        ? `Insufficient available balance. PKR ${pendingWithdrawalTotal.toLocaleString()} is reserved for pending withdrawal(s), leaving PKR ${availableAfterPending.toLocaleString()} available. Please deposit PKR ${needed.toLocaleString()} more.`
+        : `No sufficient balance. Plan "${livePlan.name}" costs PKR ${price.toLocaleString()}, your balance is PKR ${oldBalance.toLocaleString()}. Please deposit PKR ${needed.toLocaleString()} more.`
     );
   }
 
@@ -330,11 +348,25 @@ export async function submitWithdrawalRequest(input: {
   const liveBalance = typeof liveWallet.balance === 'number' ? liveWallet.balance : 0;
 
   let pendingWithdrawalTotal = 0;
+  const nowMs = Date.now();
   if (existingWithdrawalsSnap.exists()) {
     const rawWithdrawals = existingWithdrawalsSnap.val() as Record<string, Partial<WithdrawalRequest>>;
     for (const w of Object.values(rawWithdrawals)) {
-      if (w && w.status === 'pending' && typeof w.amount === 'number' && w.amount > 0) {
+      if (!w || w.status !== 'pending') continue;
+      if (typeof w.amount === 'number' && w.amount > 0) {
         pendingWithdrawalTotal += w.amount;
+      }
+      const createdMs = toTimestampMs(w.createdAt);
+      const isRecentDuplicate =
+        createdMs > 0 &&
+        Math.abs(nowMs - createdMs) < 60_000 &&
+        w.method === input.method &&
+        (w.accountNumber || '').trim() === accountNumber &&
+        Number(w.amount) === amount;
+      if (isRecentDuplicate) {
+        throw new Error(
+          `Duplicate request blocked. You already submitted a pending withdrawal of PKR ${amount.toLocaleString()} to ${accountNumber}. Please wait for approval.`
+        );
       }
     }
   }

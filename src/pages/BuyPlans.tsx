@@ -17,6 +17,8 @@ export const BuyPlans: React.FC = () => {
     purchases,
     purchaseRequests,
     user,
+    spendableBalance,
+    pendingWithdrawalTotal,
     buyPlanNow,
     setCurrentView,
     showNotification,
@@ -30,9 +32,12 @@ export const BuyPlans: React.FC = () => {
     const plan = activeCatalogPlans.find((p) => p.id === planId);
     if (!plan) return;
 
-    if (user.balance < plan.price) {
-      const shortfall = Number((plan.price - user.balance).toFixed(2));
-      const msg = `No Balance — Insufficient Balance! "${plan.name}" costs PKR ${plan.price.toLocaleString()}, your balance is PKR ${user.balance.toLocaleString()}. Deposit PKR ${shortfall.toLocaleString()} more to purchase this plan.`;
+    if (spendableBalance < plan.price) {
+      const shortfall = Number((plan.price - spendableBalance).toFixed(2));
+      const msg =
+        pendingWithdrawalTotal > 0
+          ? `Insufficient available balance. PKR ${pendingWithdrawalTotal.toLocaleString()} is held for pending withdrawal(s), leaving PKR ${spendableBalance.toLocaleString()}. Deposit PKR ${shortfall.toLocaleString()} more to purchase "${plan.name}".`
+          : `No Balance — Insufficient Balance! "${plan.name}" costs PKR ${plan.price.toLocaleString()}, your balance is PKR ${spendableBalance.toLocaleString()}. Deposit PKR ${shortfall.toLocaleString()} more to purchase this plan.`;
       setError(msg);
       showNotification(msg, 'error');
       return;
@@ -67,8 +72,13 @@ export const BuyPlans: React.FC = () => {
         <div className="bg-white/10 px-4 py-3 rounded-2xl border border-[#D4AF37]/40 text-right">
           <span className="block text-xs text-gray-300">Available Wallet Balance</span>
           <span className="text-lg font-black text-[#D4AF37]">
-            PKR {user.balance.toLocaleString()}
+            PKR {spendableBalance.toLocaleString()}
           </span>
+          {pendingWithdrawalTotal > 0 && (
+            <span className="block text-[11px] text-amber-300">
+              Pending Withdraw: -PKR {pendingWithdrawalTotal.toLocaleString()}
+            </span>
+          )}
           {user.pendingBalance > 0 && (
             <span className="block text-[11px] text-amber-300">
               Pending: PKR {user.pendingBalance.toLocaleString()}
@@ -101,7 +111,7 @@ export const BuyPlans: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
           {activeCatalogPlans.map((plan) => {
-            const canAfford = user.balance >= plan.price;
+            const canAfford = spendableBalance >= plan.price;
             const isBusy = busyPlanId === plan.id;
 
             return (
@@ -168,8 +178,8 @@ export const BuyPlans: React.FC = () => {
                       <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl px-3 py-2 text-[11px] space-y-0.5">
                         <p className="font-black">No Balance / Insufficient Balance</p>
                         <p>
-                          Balance: PKR {user.balance.toLocaleString()} &bull; Need PKR{' '}
-                          {Number((plan.price - user.balance).toFixed(2)).toLocaleString()} more
+                          Balance: PKR {spendableBalance.toLocaleString()} &bull; Need PKR{' '}
+                          {Number((plan.price - spendableBalance).toFixed(2)).toLocaleString()} more
                         </p>
                       </div>
                       <button

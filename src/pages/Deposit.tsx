@@ -12,7 +12,15 @@ import {
 import { getAuthErrorMessage } from '../services/authService';
 
 export const Deposit: React.FC = () => {
-  const { user, settings, deposits, requestDeposit, showNotification } = useApp();
+  const {
+    user,
+    spendableBalance,
+    pendingWithdrawalTotal,
+    settings,
+    deposits,
+    requestDeposit,
+    showNotification,
+  } = useApp();
   const [method, setMethod] = useState<'JazzCash' | 'Easypaisa'>('JazzCash');
   const [amount, setAmount] = useState<string>('');
   const [transactionId, setTransactionId] = useState<string>('');
@@ -73,8 +81,13 @@ export const Deposit: React.FC = () => {
           <div className="bg-white/10 px-4 py-3 rounded-2xl border border-[#D4AF37]/40 text-right text-xs">
             <span className="block text-gray-300">Available Wallet Balance</span>
             <span className="font-black text-[#D4AF37] text-sm">
-              PKR {user.balance.toLocaleString()}
+              PKR {spendableBalance.toLocaleString()}
             </span>
+            {pendingWithdrawalTotal > 0 && (
+              <span className="block text-[11px] text-amber-300 mt-0.5">
+                Pending Withdraw: -PKR {pendingWithdrawalTotal.toLocaleString()}
+              </span>
+            )}
             <span className="block text-[11px] text-emerald-300 mt-0.5">
               Approved Deposits: PKR {user.totalDeposits.toLocaleString()}
             </span>

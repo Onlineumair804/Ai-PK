@@ -5,7 +5,15 @@ import { BrandLogo } from './BrandLogo';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export const Navbar: React.FC = () => {
-  const { user, isAdmin, isAdminMode, setIsAdminMode, setCurrentView, notification } = useApp();
+  const {
+    spendableBalance,
+    pendingWithdrawalTotal,
+    isAdmin,
+    isAdminMode,
+    setIsAdminMode,
+    setCurrentView,
+    notification,
+  } = useApp();
 
   return (
     <header className="sticky top-0 z-40 bg-[#071A33] text-white shadow-md border-b border-[#D4AF37]/30">
@@ -38,8 +46,15 @@ export const Navbar: React.FC = () => {
             title="Click to Deposit Funds"
           >
             <Wallet className="w-4 h-4 text-[#D4AF37]" />
-            <div className="text-xs sm:text-sm font-bold text-[#D4AF37]">
-              PKR {user.balance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+            <div
+              className="text-xs sm:text-sm font-bold text-[#D4AF37]"
+              title={
+                pendingWithdrawalTotal > 0
+                  ? `PKR ${pendingWithdrawalTotal.toLocaleString()} held for pending withdrawal(s)`
+                  : 'Available balance'
+              }
+            >
+              PKR {spendableBalance.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
             </div>
             <span className="hidden sm:inline-block text-[10px] bg-[#D4AF37] text-[#071A33] font-extrabold px-1.5 py-0.5 rounded">
               +ADD
